@@ -244,12 +244,13 @@ closure, [sky130-pll#18](https://github.com/2AMLogic/sky130-pll/issues/18),
 closed on 2026-12-12; the "sky130-pll LVS" row of the blockers table below
 keeps the 2026-10-09 wording.
 
-This repo's requirement is now filed on that tracker as
+This repo's requirement was filed on that tracker on 2026-12-21 as
 [sky130-pll#830](https://github.com/2AMLogic/sky130-pll/issues/830), in the
 form of its two earlier consumer requests (`sky130-pll#332`, `#333`): the
 12 MHz ± 0.25 % reference, the 144 MHz output, a 30 MHz output co-generated
 from the same VCO, the jitter bound in both of this repo's statements of it,
-and the −40 to 100 °C envelope. At this pin, **all three PHY requirements
+and the −40 to 100 °C envelope. That issue has since closed with a scope
+ruling, described after the table. At this pin, **all three PHY requirements
 still lack signoff evidence**. [Roadmap question](ROADMAP.md)
 
 | This repo's row | Required here | Ratified there | DRAFT there | Evidence that exists there | Missing |
@@ -259,10 +260,35 @@ still lack signoff evidence**. [Roadmap question](ROADMAP.md)
 | 6-03 oversampling ratio, 12× (144 MHz) | §6: a 144 MHz output | nothing on this number | rows 2 (output band 10–200 MHz) and 4 (N = 4–64) | The open-loop VCO sweep (`sim/vco/records/20261130-070036-4154748`) covered 45/45 PVT points at ten `VCTRL` values from 0.8 V to 1.6 V. 144 MHz lies between swept points at 24 of 45 and below the lowest swept point (145.1–243.6 MHz at 0.8 V) at the other 21. The [output-band inventory](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/measurements/report.md#L13-L19) also lists a [whole-PLL startup simulation](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/sim/pll-pex/records/20261212-115357-aff3100.md). With feedback active, a 250 ns warm start across 45 PVT corners gave early CLK frequencies of 375–627 MHz (schematic) and 136–232 MHz (extracted). Eventual lock was undetermined | demonstrated lock at 144 MHz from a 12 MHz reference; a divider record at N = 12 (the benches declare 4, 5, 20, 25, 63 and 64); ratification of rows 2 and 4 |
 | 30 MHz output (DR-0001 Decision 2, Proposed) | 30 MHz from the same VCO as the 144 MHz output | nothing: v1 specifies a single `CLK` | `DR-009` and `DR-010`, both `proposed` in the index; the operator's `adopt` ruling on `sky130-pll#332` is recorded on that issue | `DR-010` adds a quarter-cycle phase output at the output frequency, not a second frequency. In the open-loop VCO sweep, 720 MHz (the least common multiple of 144 and 30) lies between swept points at 42 of 45 and above the highest swept point at the three `ss` / 1.62 V points (top 692.0–713.5 MHz); that record asks that top-of-band figures be re-measured before being quoted as numbers | a second output in the spec; ratification of Decision 2 here |
 
-The rows stay declared gaps in
-[`signoff/block-manifest.json`](../signoff/block-manifest.json), each naming
-`sky130-pll#830` as the issue that would close it. Citing PLL evidence as
-`met` waits for that repository to produce it against that requirement.
+**Ruling on `sky130-pll#830`, 2026-12-24 (read 2027-01-02).** The table
+above is the reading at `7924256` and is left as written. The issue closed
+as completed on 2026-12-24 with an
+[operator ruling](https://github.com/2AMLogic/sky130-pll/issues/830#issuecomment-8016485801)
+that adopted the scope proposed in that repository's
+[DR-018](https://github.com/2AMLogic/sky130-pll/blob/061902759351db95c8dada03d56f8330f4bac062/spec/decision-records/DR-018-usb2-phy-consumer-clock-scope.md#L106-L148).
+It is a scope decision: it ratified no value and produced no signoff
+evidence. DR-018 was written after the pinned commit, so it is not among the
+15 files [`reuse.lock.json`](../reuse.lock.json) stamps, and the pin has not
+moved.
+
+- **In PLL v1 scope:** 144 MHz from a 12 MHz reference, as an operating
+  point that evidence is owed to. DR-018 says it is not a demonstrated
+  capability, and the PLL's rows 2, 3 and 4 stay DRAFT.
+- **Not in PLL v1 scope:** a 30 MHz output co-generated from the same VCO.
+  DR-018 tells this consumer to route the 30 MHz source elsewhere.
+
+The PHY's 30 MHz UTMI clock is still required
+([`spec/usb2-phy.md`](../spec/usb2-phy.md) §3), and DR-0001 Decision 2
+(Proposed) still names the PLL's shared VCO as its source. So the clock has
+no source in PLL v1 as scoped. This plan does not choose a replacement.
+
+Rows 6-01 to 6-03 stay declared gaps in
+[`signoff/block-manifest.json`](../signoff/block-manifest.json). Each entry
+records `sky130-pll#830` as a closed scope decision, which is neither
+pending work nor evidence. Citing PLL evidence as `met` waits for that
+repository to produce it. None of its 28 open issues mentioned this
+requirement or its operating point when their titles and bodies were
+searched on 2027-01-02.
 
 The PLL's ratified row 1 specifies 1.62–1.98 V for its single 1.8 V supply. The PHY's
 proposed core envelope (DR-0001 Decision 5) is 1.60–1.95 V. The two ranges
@@ -276,9 +302,11 @@ is `Proposed` in its header and in [`spec/README.md`](../spec/README.md),
 while [DR-0002](../spec/decision-records/0002-shared-protocol-rtl-master-and-interfaces.md)
 calls it "the ratified record" and [`rtl/usb_utmi_top.v`](../rtl/usb_utmi_top.v)
 is built on its Decisions 2 and 3. So the 30 MHz output and the 12-UI metric
-are not told to `sky130-pll` as ratified. If Decision 2 is not ratified as
-written, the 30 MHz request in `sky130-pll#830` changes. Ratifying or
-amending DR-0001 is an operator call this re-read does not make.
+are not told to `sky130-pll` as ratified. The 2026-12-24 ruling answered the
+30 MHz request in `sky130-pll#830`: that output is outside PLL v1 whether or
+not Decision 2 is ratified. Ratifying or amending DR-0001, and choosing
+where the 30 MHz clock comes from, are operator calls this plan does not
+make.
 
 ### Squelch / envelope detector
 
@@ -295,7 +323,7 @@ citation check are in
 
 | Item | Blocks integration until |
 |---|---|
-| sky130-pll LVS (sky130-pll#18), band and jitter-metric agreement | the PHY requirements filed as [sky130-pll#830](https://github.com/2AMLogic/sky130-pll/issues/830) have evidence there; [DR-0013](../spec/decision-records/0013-pll-lvs-status.md) leaves open whether the LVS part is retired |
+| sky130-pll LVS (sky130-pll#18), band and jitter-metric agreement | `sky130-pll` has evidence for PHY rows 6-01 to 6-03, and the 30 MHz UTMI clock has a source. The requirement was filed as [sky130-pll#830](https://github.com/2AMLogic/sky130-pll/issues/830), which closed on 2026-12-24 as a scope decision: it supplies no evidence and puts the 30 MHz output outside PLL v1 (see "PLL (pinned reference, not ported)" above); [DR-0013](../spec/decision-records/0013-pll-lvs-status.md) leaves open whether the LVS part is retired |
 | Pull-up supply source (`sky130-ldo` evaluate) | a 3.0-3.6 V source for `VPU` is chosen (options under "D+ pull-up and termination" above) |
 | Trim-code source for the pull-up | something stores the code selected at test and drives the `TRIM` pins |
 | 3.3 V <-> 1.8 V level shifting at the analog/digital boundary | level shifters exist for the receiver outputs, the driver inputs and the pull-up controls |

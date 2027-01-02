@@ -7,7 +7,7 @@
       "id": "6-01",
       "item": 5,
       "state": "gap",
-      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)",
+      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. This block's requirement was filed on that tracker as 2AMLogic/sky130-pll#830 (#862). That issue closed on 2026-12-24 as a scope decision: the ruling adopted the scope proposed in that repository's DR-018, ratified no value and supplied no signoff evidence, so it is neither pending work nor evidence for this row. No open issue on that tracker was found taking on the evidence when read on 2027-01-02. The row stays a gap until sky130-pll produces evidence this block can cite (docs/porting-plan.md)",
       "limits": null,
       "unit": null,
       "worst": null,
@@ -20,7 +20,7 @@
       "id": "6-02",
       "item": 5,
       "state": "gap",
-      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)",
+      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. This block's requirement was filed on that tracker as 2AMLogic/sky130-pll#830 (#862). That issue closed on 2026-12-24 as a scope decision: the ruling adopted the scope proposed in that repository's DR-018, ratified no value and supplied no signoff evidence, so it is neither pending work nor evidence for this row. No open issue on that tracker was found taking on the evidence when read on 2027-01-02. The row stays a gap until sky130-pll produces evidence this block can cite (docs/porting-plan.md)",
       "limits": null,
       "unit": null,
       "worst": null,
@@ -33,7 +33,7 @@
       "id": "6-03",
       "item": 5,
       "state": "gap",
-      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)",
+      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. This block's requirement was filed on that tracker as 2AMLogic/sky130-pll#830 (#862). That issue closed on 2026-12-24 as a scope decision: the ruling adopted the scope proposed in that repository's DR-018, ratified no value and supplied no signoff evidence, so it is neither pending work nor evidence for this row. No open issue on that tracker was found taking on the evidence when read on 2027-01-02. The row stays a gap until sky130-pll produces evidence this block can cite (docs/porting-plan.md)",
       "limits": null,
       "unit": null,
       "worst": null,
@@ -1634,15 +1634,15 @@
         "declared_gaps": [
           {
             "id": "6-01",
-            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
+            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. This block's requirement was filed on that tracker as 2AMLogic/sky130-pll#830 (#862). That issue closed on 2026-12-24 as a scope decision: the ruling adopted the scope proposed in that repository's DR-018, ratified no value and supplied no signoff evidence, so it is neither pending work nor evidence for this row. No open issue on that tracker was found taking on the evidence when read on 2027-01-02. The row stays a gap until sky130-pll produces evidence this block can cite (docs/porting-plan.md)"
           },
           {
             "id": "6-02",
-            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
+            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. This block's requirement was filed on that tracker as 2AMLogic/sky130-pll#830 (#862). That issue closed on 2026-12-24 as a scope decision: the ruling adopted the scope proposed in that repository's DR-018, ratified no value and supplied no signoff evidence, so it is neither pending work nor evidence for this row. No open issue on that tracker was found taking on the evidence when read on 2027-01-02. The row stays a gap until sky130-pll produces evidence this block can cite (docs/porting-plan.md)"
           },
           {
             "id": "6-03",
-            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
+            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. This block's requirement was filed on that tracker as 2AMLogic/sky130-pll#830 (#862). That issue closed on 2026-12-24 as a scope decision: the ruling adopted the scope proposed in that repository's DR-018, ratified no value and supplied no signoff evidence, so it is neither pending work nor evidence for this row. No open issue on that tracker was found taking on the evidence when read on 2027-01-02. The row stays a gap until sky130-pll produces evidence this block can cite (docs/porting-plan.md)"
           }
         ],
         "unratified_rows": [],
