@@ -228,14 +228,7 @@ def snapshot_body(base: Path, netlist: str, includes: list[str]) -> bytes:
 
 def write_snapshot(bench_dir: Path, rid: str, body: bytes) -> Path:
     """Write the frozen circuit to an append-only snapshot."""
-    snap = bench_dir / "netlist-snapshots" / f"{rid}.spice"
-    snap.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with snap.open("xb") as stream:
-            stream.write(body)
-    except FileExistsError as exc:
-        raise FileExistsError(f"{snap} exists; evidence is append-only") from exc
-    return snap
+    return es.write_new(bench_dir / "netlist-snapshots" / f"{rid}.spice", body)
 
 
 def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
@@ -243,6 +236,11 @@ def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
 
     Nothing is written under sim/<bench>/ or manifests/ unless the put succeeded; on a store
     failure the staged files stay under sim/.work/.stage/ and StoreUnavailable is raised.
+
+    The checks before the put only save a wasted upload. The manifest, the snapshot and the record
+    are each created exclusively (`es.write_new`), in that order: one that another run with this
+    id published during the put is kept, and this run stops there with what it had already
+    published left in place (StoreUnavailable for the manifest, RunError for the other two).
     """
     bench = exp_dir.name
     snap = exp_dir / "netlist-snapshots" / f"{rid}.spice"
@@ -260,10 +258,9 @@ def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
     stored = es.store_run(bench, rid, WORK_DIR / ".stage" / bench / rid, files, manifest)
     try:
         write_snapshot(exp_dir, rid, parts["body"])
+        es.write_new(rec, render_record(rid, manifest, stored, parts))
     except FileExistsError as exc:
         raise RunError(str(exc)) from exc
-    rec.parent.mkdir(parents=True, exist_ok=True)
-    rec.write_text(render_record(rid, manifest, stored, parts))
     return rec
 
 

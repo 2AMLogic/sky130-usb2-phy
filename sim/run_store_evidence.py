@@ -7,6 +7,8 @@ Every file under the staged directory is `klt artifact put` into the store; git 
 `manifests/artifacts/<bench>-<run-id>.manifest.json` and `sim/<bench>/campaigns/<run-id>.md`
 (a Stored-evidence table). The staged directory must be git-ignored scratch (or outside the
 repo), never a tracked path. Fails closed (exit 4, nothing written) if the store is unusable.
+Both files are created exclusively: one that another run with the same id published during the
+upload is kept, and the command names it and stops (exit 4 for the manifest, 3 for the summary).
 """
 
 import argparse
@@ -55,11 +57,15 @@ def main(argv=None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 3
 
-    summary.parent.mkdir(parents=True, exist_ok=True)
-    summary.write_text("\n".join([
-        f"# {args.bench} -- {rid} (stored evidence)", "", args.note or "Campaign outputs stored in the fleet artifact store.", "",
-        f"- **Manifest**: {es.manifest_citation(args.bench, rid, msha)}", ""]
-        + es.stored_table(rows) + [""]))
+    try:
+        # exclusive: a summary another run with this id published during the put is kept
+        es.write_new(summary, "\n".join([
+            f"# {args.bench} -- {rid} (stored evidence)", "", args.note or "Campaign outputs stored in the fleet artifact store.", "",
+            f"- **Manifest**: {es.manifest_citation(args.bench, rid, msha)}", ""]
+            + es.stored_table(rows) + [""]))
+    except FileExistsError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 3
     print(f"stored {len(rows)} object(s); summary {summary}")
     return 0
 

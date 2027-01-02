@@ -568,8 +568,11 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
     }
     bench = exp_dir.name
     stored = es.store_run(bench, rid, runner.WORK_DIR / ".stage" / bench / rid, files, manifest)
-    rec.parent.mkdir(parents=True, exist_ok=True)
-    rec.write_text(render_record(spec, rid, manifest, stored, supersedes))
+    try:
+        # exclusive: a record another run with this id published during the put is kept
+        es.write_new(rec, render_record(spec, rid, manifest, stored, supersedes))
+    except FileExistsError as exc:
+        raise MismatchError(str(exc)) from exc
     print(f"record: {rec}")
     return 0 if status == "PASS" else 1
 

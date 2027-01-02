@@ -289,6 +289,17 @@ to cite it (issue #799). A staged directory of nothing but zero-byte files puts 
 writes no manifest: `run_store_evidence.py` exits 3 with nothing written rather than a summary
 with no manifest to cite.
 
+**Published once.** Every file a run publishes (the manifest, the netlist snapshot,
+`records/<id>.md`, `campaigns/<run-id>.md`) goes through one writer, `write_new` in
+`sim/harness/evidence_store.py`, which creates the file and fails if the path is taken. The runners
+still look for existing evidence before the put, but only to save a wasted upload: another run with
+the same id can publish while this one uploads, and a check made before the upload cannot see that.
+The file already there is kept byte for byte. The run that came second names the occupied path
+and stops: exit 4 for the manifest, 3 for a record or summary, and for a snapshot 3 from
+`run_corners.py` and 4 from a post-layout runner. Nothing is rolled back: its staged files stay,
+and so does anything it had already published (the manifest comes first, then a corner run's
+snapshot, then the record or summary). Store the run again under a new id (issue #2118).
+
 Fetch with `klt artifact get`; check with `klt artifact verify manifests/artifacts/<name>.manifest.json`
 (needs the broker, so CI does not run it). CI (`scripts/check_artifact_manifests.py`, in `lint.sh`)
 validates schema, `artifact:` URIs only, that every object in `<bench>-<run-id>.manifest.json` is
