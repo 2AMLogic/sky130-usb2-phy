@@ -285,7 +285,12 @@ Zero-byte files cannot be stored (a manifest entry needs size >= 1); they are li
 with size 0. The manifest klt wrote is read once, after the put: the committed bytes, the
 Stored evidence table and the citation digest all come from that one read, so the scratch manifest
 cannot change between its validation and its publication, and no runner reopens the published file
-to cite it (issue #799). A staged directory of nothing but zero-byte files puts nothing, so klt
+to cite it (issue #799). The manifest must list the uploaded files and nothing else, once each: an
+entry for a file that was not staged, for a zero-byte file or with no name, or an uploaded file with
+no entry, fails the run (exit 4) with nothing published, so no file gets a table row for bytes that
+were not uploaded (issue #2117). The manifest klt wrote then stays beside the staged directory as
+`<run-id>.manifest.json`, and `run_store_evidence.py` refuses that run ID while it is there.
+A staged directory of nothing but zero-byte files puts nothing, so klt
 writes no manifest: `run_store_evidence.py` exits 3 with nothing written rather than a summary
 with no manifest to cite.
 

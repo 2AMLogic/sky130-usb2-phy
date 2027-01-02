@@ -118,7 +118,10 @@ def store_files(bench: str, rid: str, stage: Path, members: Iterable[str]) -> tu
     put succeeded; on failure the staged files stay where they are and klt has written no scratch
     manifest, so the run can be stored again. The manifest klt wrote is read once, after the put:
     the rows, the published bytes and the digest are all taken from that read, so the scratch
-    file cannot change between its validation and its publication. With every input empty klt is
+    file cannot change between its validation and its publication. Its entries must be the
+    uploaded files, one each: an entry under any other name (a file that was not staged, a staged
+    empty one, or none) or an uploaded file without an entry raises StoreUnavailable and nothing is
+    published, so no row is for a file this call did not upload. With every input empty klt is
     not called and there is no manifest: nothing is published, the rows are the size-0 ones and
     the digest is None.
 
@@ -133,25 +136,27 @@ def store_files(bench: str, rid: str, stage: Path, members: Iterable[str]) -> tu
     final = manifest_path(bench, rid)
     if final.exists() or tmp_manifest.exists():
         raise StoreUnavailable(f"{final.name} already exists; manifests are append-only")
-    rows, stored = [], []
+    rows = []
     for name in sorted(files):
         if files[name].stat().st_size == 0:
             rows.append({"name": name, "size": 0, "sha256": sha256_bytes(b"")})
-        else:
-            stored.append(files[name])
-    if stored:
-        put_files(stored, f"{bench}/{rid}", stage, tmp_manifest)
+            del files[name]
+    # `files` is now the upload list by name: each manifest entry takes its own file out of it.
+    if files:
+        put_files([files[name] for name in sorted(files)], f"{bench}/{rid}", stage, tmp_manifest)
     msha = None
     if tmp_manifest.is_file():
         raw, data, problems = am.read_manifest(tmp_manifest)
         if problems or data is None:
             raise StoreUnavailable("klt wrote an unusable manifest: " + "; ".join(problems[:3]))
-        for e in data["entries"]:
-            rows.append({"name": e.get("name"), "size": e["size"], "sha256": e["sha256"]})
-        have = {r["name"] for r in rows}
-        missing = [n for n in files if n not in have]
-        if missing:
-            raise StoreUnavailable(f"manifest lacks entries for {missing[:3]}")
+        for i, e in enumerate(data["entries"]):
+            name = e.get("name")
+            if name not in files:
+                raise StoreUnavailable(f"manifest entry {i} is named {name!r}, which this run did not upload")
+            rows.append({"name": name, "size": e["size"], "sha256": e["sha256"]})
+            del files[name]
+        if files:
+            raise StoreUnavailable(f"manifest lacks entries for {list(files)[:3]}")
         try:
             write_new(final, raw)
         except FileExistsError as exc:

@@ -119,6 +119,23 @@ def test_run_corners_exits_4_when_store_unavailable(monkeypatch, capsys):
     assert "nothing was recorded" in capsys.readouterr().err
 
 
+def test_run_corners_exits_4_on_a_manifest_entry_the_run_did_not_upload(sandbox, monkeypatch, tmp_path, capsys):
+    """klt's manifest has a two-byte entry under the name of the run's empty `klt-stderr.txt`, which
+    is listed, never uploaded. The record would give that file two rows: nothing is recorded, and
+    the staged files are kept."""
+    stub_klt(monkeypatch, tmp_path)
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RID)
+    monkeypatch.setattr(es, "put_files", partial(fake_put_files, extra=[("klt-stderr.txt", b"xx")]))
+    before = written(sandbox)
+    assert run_corners.main(["smoke-inverter"]) == 4
+    err = capsys.readouterr().err
+    assert "nothing was recorded: manifest entry" in err
+    assert f"is named 'smoke-inverter/{RID}/klt-stderr.txt', which this run did not upload" in err
+    assert written(sandbox) == before and not (sandbox.parent / "manifests").exists()
+    stage = sandbox.parent / "work/.stage/smoke-inverter" / RID
+    assert len(list(stage.glob("*.log"))) == 45 and (stage / "klt-stderr.txt").read_bytes() == b""
+
+
 # ---- every published file is created exclusively (#2118) ---------------------------------------
 
 PRIOR = b"published by another run with the same id\n"
@@ -503,6 +520,87 @@ def test_store_cli_rejects_a_duplicate_artifact_name(sandbox, monkeypatch, capsy
     assert f"entry 1: duplicate name {name!r}" in capsys.readouterr().err
     assert not es.manifest_path("smoke-inverter", RID).exists()
     assert not (sandbox / "smoke-inverter/campaigns" / f"{RID}.md").exists()
+
+
+def entries_reversed(put):
+    """`put`, whose manifest then lists its entries in the opposite order."""
+    def reversing(paths, prefix, root, manifest):
+        put(paths, prefix, root, manifest)
+        data = json.loads(manifest.read_bytes())
+        data["entries"].reverse()
+        manifest.write_text(json.dumps(data))
+
+    return reversing
+
+
+@pytest.mark.parametrize("member", ["ghost.log", "nested/empty.txt", None],
+                         ids=["unstaged-file", "staged-empty-file", "no-name"])
+@pytest.mark.parametrize("extra_first", [True, False], ids=["extra-first", "extra-last"])
+def test_store_cli_rejects_a_manifest_entry_for_a_file_it_did_not_upload(
+        sandbox, monkeypatch, capsys, member, extra_first):
+    """The manifest has one entry more than the upload list: for a file that was never staged, for
+    a staged empty file (listed with size 0, never uploaded) or with no name. Every name occurs
+    once in the manifest, so it is a valid one, but the summary would have a row nothing was
+    uploaded for: a second row, with another size, in the empty file's case (#2117)."""
+    import run_store_evidence
+
+    staged = sandbox.parent / "work" / RID
+    (staged / "nested").mkdir(parents=True)
+    members = {"a.txt": b"abc", "b.txt": b"abcd", "nested/empty.txt": b""}
+    for name, data in members.items():
+        (staged / name).write_bytes(data)
+    put = partial(fake_put_files, extra=[(member, b"xx")])
+    monkeypatch.setattr(es, "put_files", entries_reversed(put) if extra_first else put)
+    assert run_store_evidence.main(["smoke-inverter", str(staged)]) == 4
+    name = member and f"smoke-inverter/{RID}/{member}"
+    assert (f"nothing was recorded: manifest entry {0 if extra_first else 2} is named {name!r}, "
+            "which this run did not upload") in capsys.readouterr().err
+    assert not (sandbox.parent / "manifests").exists()
+    assert not (sandbox / "smoke-inverter/campaigns").exists()
+    assert {p.relative_to(staged).as_posix(): p.read_bytes() for p in staged.rglob("*") if p.is_file()} == members
+    # The manifest klt wrote stays beside the staged directory: the same run ID is refused until it is removed.
+    assert run_store_evidence.main(["smoke-inverter", str(staged)]) == 4
+    assert "already exists; manifests are append-only" in capsys.readouterr().err
+
+
+def test_a_manifest_without_an_uploaded_file_keeps_the_missing_entries_diagnostic(sandbox, monkeypatch, tmp_path):
+    """klt lists one of five uploaded files. The first three it left out are named, in the order
+    the members were given; the empty member was never uploaded, so it is not one of them."""
+    stage = tmp_path / "st"
+    stage.mkdir()
+    members = ["e.txt", "d.txt", "empty.txt", "c.txt", "b.txt", "a.txt"]
+    for member in members:
+        (stage / member).write_bytes(b"" if member == "empty.txt" else member.encode())
+    monkeypatch.setattr(es, "put_files", lambda paths, prefix, root, manifest:
+                        fake_put_files([stage / "a.txt"], prefix, root, manifest))
+    with pytest.raises(es.StoreUnavailable) as ei:
+        es.store_files("smoke-inverter", RID, stage, members)
+    lacking = [f"smoke-inverter/{RID}/{member}" for member in ("e.txt", "d.txt", "c.txt")]
+    assert str(ei.value) == f"manifest lacks entries for {lacking}"
+    assert not es.manifest_path("smoke-inverter", RID).exists()
+
+
+def test_rows_are_in_name_order_whatever_order_the_manifest_lists_its_entries(sandbox, monkeypatch, tmp_path):
+    """klt lists the uploaded files last name first. The rows are the same name-ordered ones, the
+    empty file's among them, and the published manifest is still klt's bytes as written."""
+    stage = tmp_path / "st"
+    (stage / "nested").mkdir(parents=True)
+    staged = {"b.json": b"{}", "nested/deep.log": b"nested", "empty.txt": b"", "a.txt": b"abc"}
+    for member, data in staged.items():
+        (stage / member).write_bytes(data)
+    uploads = track_calls(monkeypatch, es, "put_files")
+    monkeypatch.setattr(es, "put_files", entries_reversed(es.put_files))
+    rows, msha = es.store_files("smoke-inverter", RID, stage, staged)
+    prefix = f"smoke-inverter/{RID}"
+    assert rows == [{"name": f"{prefix}/{member}", "size": len(staged[member]),
+                     "sha256": hashlib.sha256(staged[member]).hexdigest()}
+                    for member in ("a.txt", "b.json", "empty.txt", "nested/deep.log")]
+    assert [call[0] for call in uploads] == [[stage / "a.txt", stage / "b.json", stage / "nested" / "deep.log"]]
+    published = es.manifest_path("smoke-inverter", RID)
+    assert published.read_bytes() == (tmp_path / f"{RID}.manifest.json").read_bytes()
+    assert [e["name"] for e in json.loads(published.read_bytes())["entries"]] == [
+        f"{prefix}/nested/deep.log", f"{prefix}/b.json", f"{prefix}/a.txt"]
+    assert msha == sha256_file(published)
 
 
 def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbox, monkeypatch, tmp_path):

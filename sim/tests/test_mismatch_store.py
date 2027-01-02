@@ -9,12 +9,13 @@ import json
 import re
 import shutil
 import sys
+from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
 
-from conftest import publish_during_upload, track_opens
+from conftest import fake_put_files, publish_during_upload, track_opens
 from harness import (evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
 from harness.integrity import sha256_bytes as sha
@@ -174,6 +175,18 @@ def test_put_failing_after_the_grid_commits_nothing_and_keeps_staged_bytes(tree,
         record(tree, monkeypatch)
     assert written(tree) == before
     assert list((runner.WORK_DIR / ".stage/x-mismatch").glob("*/evidence.json"))  # kept for a retry
+
+
+def test_a_manifest_entry_the_campaign_did_not_upload_commits_nothing_and_keeps_staged_bytes(tree, monkeypatch):
+    """klt's manifest has a two-byte entry under the name of the campaign's empty `klt-stderr.txt`,
+    which is listed, never uploaded: the record would give that file two rows."""
+    monkeypatch.setattr(es, "put_files", partial(fake_put_files, extra=[("klt-stderr.txt", b"xx")]))
+    before = written(tree)
+    with pytest.raises(es.StoreUnavailable, match=r"/klt-stderr\.txt', which this run did not upload"):
+        record(tree, monkeypatch)
+    assert written(tree) == before
+    stage = next((runner.WORK_DIR / ".stage/x-mismatch").glob("*/evidence.json")).parent  # kept for a retry
+    assert (stage / "klt-stderr.txt").read_bytes() == b""
 
 
 def test_lint_flags_altered_manifest_and_committed_campaign_dir(tree, monkeypatch):

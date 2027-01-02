@@ -145,58 +145,6 @@ SUBSET_JUSTIFICATION = (
     "one corner and none at the other five."
 )
 
-NO_TIMING_CLAIM = (
-    "This record makes no timing-closure claim. The SDF-producing `klt sta` "
-    "session's own numbers are quoted under stages.sta_sdf because it is the "
-    "session that wrote the SDF, not because this stage gates on them: the "
-    "timing evidence of record is the six-corner `physical` record this run "
-    "consumed, and item 5 (digital) stays uncited there."
-)
-
-SDF_DATE_NOTE = (
-    "OpenSTA stamps a `(DATE ...)` line into the SDF header, so two runs of "
-    "this driver write different SDF bytes (klt sta docs, `sdf.content_hash`); "
-    "the committed file is the one the cited regression annotated, bound by "
-    "sha256 in the `klt sta` envelope (`sdf.content_hash`) and in the "
-    "functional-verification envelope (`provenance.sdf_sha256`, "
-    "`environment.sdf.file.sha256`). The SPEF is byte-reproducible (its "
-    "`*DATE` is a fixed placeholder)."
-)
-
-CELL_LIBRARY_NOTE = (
-    "The sky130_fd_sc_hd Verilog models are compiled WITHOUT the FUNCTIONAL "
-    "define, so each cell carries its `specify` block -- the zero-delay timing "
-    "branch the SDF's IOPATH entries annotate. klt rejects `options.sdf` "
-    "together with FUNCTIONAL. As for every as-built netlist from OpenROAD's "
-    "write_verilog, the cell instances connect no VPWR/VGND, so the library is "
-    "compiled without USE_POWER_PINS; the supply evidence is the physical "
-    "record's LVS power connectivity and ERC read, not this simulation."
-)
-
-PDK_SOURCES_NOTE = (
-    "Resolved from the host's PDK install, not committed to this repo -- "
-    "PDK-external files, cited by content hash both here and in the "
-    "functional-verification envelope's environment.sources, never under "
-    "provenance.inputs (which is reserved for files this repo's freshness "
-    "check can re-hash)."
-)
-
-TESTBENCH_NOTE = (
-    "Unmodified: the same verification/test_usb_utmi_top.py the pre-layout "
-    "RTL run (verification/request-usb-utmi_top.json) uses, re-targeted at "
-    "the as-built gate-level netlist only."
-)
-
-WHY_NOT_SPICE = (
-    "klt functional-verification runs Verilog sources through Icarus; it has "
-    "no SPICE-simulator path, so it cannot execute layout/usb_utmi_top."
-    "extracted.spice. {netlist_rel} is the practical, "
-    "tool-available stand-in: the physical record's LVS stage proved it "
-    "structurally equivalent to the extracted netlist (status: match), so "
-    "exercising it with back-annotated post-route delays is a post-layout "
-    "re-verification chained through LVS's own equivalence proof."
-)
-
 CDC_DISCLOSURE_NOTE = (
     "What the annotated run cannot exercise, each item measured from the "
     "cited envelope unless stated: (1) Icarus implements SDF delay annotation "
@@ -665,26 +613,6 @@ def extract_stage(envelope: dict, request: dict, spef_rel: str, spef_sha256: str
         "klayout_version_mismatch": provenance.get("klayout_version_mismatch"),
         "request": request,
         "warnings": {"count": len(warnings), "categories": categories},
-        "note": (
-            "Real per-net lumped RC (one series R and one ground C per net, plus "
-            "vertical-overlap coupling) of the committed routed stream at the deck's "
-            "default parasitic corner, written as SPEF for the SDF-producing session. "
-            "The warning classes: abstract_cell_without_substrate_tie_label is the "
-            "deck's per-cell notice for an abstracted standard cell that draws an "
-            "untapped NMOS body with no in-cell tie label (it concerns a transistor-"
-            "level compare of those cells, not the cell-level black-box extraction "
-            "this stage runs); abstract_cell_pins_tied_on_one_net is VPB and VPWR "
-            "declared separately on every cell and tied to VPWR by design; "
-            "def_pins_kept_internal is the --def-pins demotion doing its job; "
-            "dead_metal is filler and artwork no via lands on; layers_outside_deck "
-            "are label and pin layers no rule of the connectivity graph references; "
-            "spef_omitted_nets_unknown_to_def are SPEF blocks for nets the DEF does "
-            "not name (floating cell outputs such as the CTS dummy loads), which "
-            "OpenSTA would reject and attach to no driver; "
-            "hierarchical_net_names_renamed are nets named inside a generate block, "
-            "whose '.' ngspice reads as its own hierarchy separator, written with "
-            "'_' so that every node keeps an addressable name."
-        ),
     }
 
 
@@ -737,12 +665,6 @@ def sta_stage(envelope: dict, request: dict, sdf_rel: str, spef_rel: str) -> dic
             "status": completeness.get("status"),
             **sta_constraint_counts(completeness),
         },
-        "role": (
-            "The session that wrote the SDF, with both clock domains declared in "
-            "asynchronous groups and the extracted SPEF read before write_sdf. Its "
-            "numbers are quoted, not gated; this record makes no timing claim."
-        ),
-        "note": NO_TIMING_CLAIM,
     }
 
 
@@ -773,7 +695,6 @@ def fv_stage(
         "testbench": {
             "module": testbench.get("module"),
             "source": run_flow.rel_to_repo(TESTBENCH),
-            "note": TESTBENCH_NOTE,
         },
         "random_seed": (request.get("options") or {}).get("random_seed"),
         "sdf": {
@@ -799,7 +720,6 @@ def fv_stage(
                 "physical record). The envelope's environment.sources names the staged copy "
                 "in flow/build/, hash-checked byte for byte against the committed file"
             ),
-            "why_not_the_extracted_spice_netlist": WHY_NOT_SPICE.format(netlist_rel=netlist_rel),
         },
         "cell_library": {
             "name": CELL_LIBRARY,
@@ -810,11 +730,9 @@ def fv_stage(
                 source.name: (external[i] if i < len(external) else None)
                 for i, source in enumerate(cell_sources)
             },
-            "sources_note": PDK_SOURCES_NOTE,
         },
         "source_pin": (provenance.get("input") or {}).get("content_hash"),
         "request_sha256": provenance.get("request_sha256"),
-        "cell_library_note": CELL_LIBRARY_NOTE,
         "role": "The complete port-level suite under back-annotated post-route delays.",
         "raw_envelope_artifact": artifact_rel,
     }
@@ -921,7 +839,6 @@ def build_record_meta(
         },
         "tool_gaps": TOOL_GAPS,
         "gate_findings": list(summary["gate_findings"]),
-        "sdf_reproducibility": SDF_DATE_NOTE,
         "claims": {**NO_CLAIMS, "post_layout_functional": bool(passed)},
     }
 
@@ -994,35 +911,21 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 - SDF `{sta['sdf']['path']}` `{sta['sdf']['sha256']}` (written at `{sta['sdf']['produced_path']}`)
 - Setup WNS {sta['worst_slack_ns']} ns, TNS {sta['total_negative_slack_ns']} ns, {sta['setup_violation_count']} violators; hold WNS {sta['worst_hold_slack_ns']} ns, TNS {sta['total_negative_hold_slack_ns']} ns, {sta['hold_violation_count']} violators; timing_status `{sta['timing_status']}`; constraint_completeness `{completeness.get('status')}` ({completeness.get('unconstrained_endpoints')} unconstrained endpoints)
 
-{sta['note']}
-
 ## Parasitics extraction
 
 - `klt extract` with `parasitics` set: status `{ext['status']}`, deck `{(ext['deck'] or {}).get('name')}` (`{(ext['deck'] or {}).get('content_hash')}`, parasitic corner `{(ext['deck'] or {}).get('parasitic_corner')}`), klt {ext['klt_version']}, KLayout {ext['klayout_version']} (tested-version mismatch: {ext['klayout_version_mismatch']})
 - Input `{ext['input_content_hash']}`; {ext['net_count']} nets, {ext['pin_count']} pins; {ext['r_count']} resistors, {ext['c_count']} capacitors, {ext['cc_count']} coupling capacitors; integrity `{json.dumps(ext['integrity'])}`
 - Warnings: {ext['warnings']['count']} (`{json.dumps(ext['warnings']['categories'])}`)
 
-{ext['note']}
-
 ## Cell library
 
-{fv['cell_library_note']}
-
-{fv['cell_library']['sources_note']} Sources: `{json.dumps(fv['cell_library']['sources'])}`
-
-## Why the gate-level netlist, not the extracted SPICE
-
-{fv['design_under_test']['why_not_the_extracted_spice_netlist']}
+Sources: `{json.dumps(fv['cell_library']['sources'])}`
 
 ## Corner matrix
 
 - Committed: {', '.join(f'`{c}`' for c in meta['corner_matrix']['committed'])}
 - Run: {', '.join(f'`{c}`' for c in meta['corner_matrix']['run'])}
 - Subset justification: {meta['corner_matrix']['subset_justification']}
-
-## SDF reproducibility
-
-{meta['sdf_reproducibility']}
 
 {run_flow.render_toolchain_provenance(meta['provenance'])}
 

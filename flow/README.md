@@ -1068,13 +1068,21 @@ the envelopes, the drop counts under
 `stages.functional_verification.sdf.dropped`): Icarus applies no SDF
 `TIMINGCHECK`, so every block is dropped and setup/hold limits are never
 checked in simulation; the zero-delay `INTERCONNECT` entries Icarus cannot
-insert are dropped by class, none of which modelled a delay; the two
-RTL-only CDC depth checks; one corner only (`tt_025C_1v80`, the
-only committed layout); and that the delays
-annotated on the two clock trees are that one corner's, with no skew or
-insertion limit checked in simulation. The crossing's *function* is
+insert are dropped by class, none of which modelled a delay. The two CDC
+depth checks run only on RTL. Both clock trees use delays from a single
+corner (`tt_025C_1v80`) on the committed `ss_n40C_1v60` layout. The simulation
+checks neither skew nor insertion limits. The crossing's *function* is
 exercised: every loopback, TX-only and RX-only test drives bytes through both
 domains and the Gray-coded FIFO under annotated delays.
+
+`klt functional-verification` uses Icarus, which cannot simulate SPICE.
+It runs the as-built Verilog netlist that LVS matched to the extracted
+SPICE netlist. OpenROAD omits `VPWR` and `VGND` connections on cell instances,
+so the driver compiles the cell models without `USE_POWER_PINS`. The physical
+flow checks supply connectivity with LVS and ERC. The models come from the
+host PDK, so their hashes appear in `cell_library.sources` and the report's
+`environment.sources`. Only files the freshness check can rehash from the
+repository belong in `provenance.inputs`.
 
 ### Post-layout records (`record_kind: "postlayout-verification"`)
 
