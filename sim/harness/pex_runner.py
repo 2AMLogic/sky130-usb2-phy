@@ -8,10 +8,12 @@ the original request against the committed leaf GDS. This preserves KLT's
 relative dependency resolution. The runner verifies the source inputs after
 KLT returns before using the captured files for evidence. It checks the schematic
 leg against the reference, grades the extracted leg where the bench supplies an
-evaluator, and stages evidence for sim/run_store_evidence.py. A graded bench's
-rules -- the schematic bench's live testbench, which KLT never reads -- are read
-once with those inputs, before the submission: an edit made while the job runs
-cannot change the limits that run is graded against.
+evaluator, and stages evidence for sim/run_store_evidence.py. The committed
+reference record is read once with those inputs, before the submission, and so
+are a graded bench's rules, the schematic bench's live testbench: KLT never
+reads either, so nothing would compare them on its return, and an edit made
+while the job runs can change neither the values the schematic leg is compared
+with nor the limits that run is graded against.
 
     python3 sim/<bench>/run.py --dry-run    # pre-flight, no extraction
     python3 sim/<bench>/run.py              # batch run, equivalence gate, staging
@@ -68,10 +70,10 @@ the klt 0.10.9 release). The per-net outcome -- `reduced`, `scalar` or `legacy`,
 fallback reason -- is read from `extraction.resistance_graph.nets[].network` in the
 envelope, never assumed from the flag.
 
-Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged
-or a graded bench's rules could not be read (nothing is submitted), the inputs
-changed during the run, or klt pex refused or failed (its stdout/stderr kept under
-the stage dir);
+Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged,
+or the reference record or a graded bench's rules could not be read (nothing is
+submitted for that bench), the inputs changed during the run, or klt pex refused
+or failed (its stdout/stderr kept under the stage dir);
 3, the schematic leg is not equivalent; 4, the run's stage or snapshot already exists.
 
 The run's netlist is frozen as sim/<bench>/netlist-snapshots/<run-id>.spice in the
@@ -181,11 +183,21 @@ class Bench:
 
     def load_reference_tb(self) -> dict:
         """Load the live testbench for <schematic bench>/corners/<run>/report.json."""
-        path = self.reference_report.parents[2] / "testbench/tb.json"
-        try:
-            return json.loads(path.read_text())
-        except ValueError as exc:  # An OSError names the file itself.
-            raise ValueError(f"{path}: {exc}") from exc
+        return read_json_object(self.reference_report.parents[2] / "testbench/tb.json")
+
+
+def read_json_object(path: Path) -> dict:
+    """The JSON object at `path`: the one decoder of every file this runner reads
+    besides its staged inputs -- the committed reference record, the grading rules
+    and the envelope KLT returns. A missing file, invalid JSON or any other root
+    raises with the path named."""
+    try:
+        document = json.loads(path.read_text())
+    except ValueError as exc:  # An OSError names the file itself.
+        raise ValueError(f"{path}: {exc}") from exc
+    if not isinstance(document, dict):
+        raise ValueError(f"{path}: expected a JSON object, found {type(document).__name__}")
+    return document
 
 
 def grade_corners(cfg: Bench, envelope: dict, tb: dict, reference_tb: dict) -> dict:
@@ -365,8 +377,10 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
         return 4
     try:
         tb, deck, includes, staged = stage_inputs(request, stage, repo)
-        # KLT never reads the grading rules, so nothing compares them on its return.
-        # Read them here: an edit during the job must not change this run's limits.
+        # KLT never reads the reference record or the grading rules, so nothing
+        # compares them on its return. Read both here: an edit during the job must
+        # change neither this run's comparison nor its limits.
+        reference_report = read_json_object(cfg.reference_report)
         reference_tb = None if cfg.grade_corner is None else cfg.load_reference_tb()
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"cannot stage testbench {request}: {exc}", file=sys.stderr)
@@ -382,9 +396,7 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     (stage / RUN_OUTPUTS["stderr"]).write_text(r.stderr)
     envelope_path = stage / RUN_OUTPUTS["envelope"]
     try:
-        envelope = json.loads(envelope_path.read_text())
-        if not isinstance(envelope, dict):
-            raise ValueError("envelope must be a JSON object")
+        envelope = read_json_object(envelope_path)
     except (OSError, ValueError) as exc:
         print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s). Cannot read "
               f"{envelope_path.name} ({exc}). Stdout and stderr kept under {stage}.",
@@ -433,8 +445,7 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
         print(f"cannot use PEX result: {exc}", file=sys.stderr)
         return 2
 
-    ok, rows = pex_equivalence.check_equivalence(envelope, tb,
-                                                 json.loads(cfg.reference_report.read_text()),
+    ok, rows = pex_equivalence.check_equivalence(envelope, tb, reference_report,
                                                  require_pass_status=not cfg.check_nonzero_envelope)
     (stage / RUN_OUTPUTS["equivalence"]).write_text(json.dumps(
         {"reference_record": str(cfg.reference_report.relative_to(REPO)), "rel_tol": REL_TOL,
