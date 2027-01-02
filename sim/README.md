@@ -524,7 +524,10 @@ deck. Either direction of drift in any other card is caught by `--check` and
 repaired by a refresh.
 
 By default, or with `--bench both`, the runner finishes static and then signal
-quality and returns the first nonzero exit code.
+quality and returns the first nonzero exit code. Each bench reads its own
+committed record before it submits, so a record that cannot be read refuses
+that bench alone (exit 2, nothing submitted) and the other bench still runs
+(issue #2116).
 
 Both benches extract with `--resistance-graph --resistance-network`
 (`Bench.resistance_graph` and `Bench.resistance_network`; the second requires the
@@ -625,13 +628,19 @@ The differential receiver and pull-up supply their own evaluators in `run.py`.
 The receivers and the pull-up's disabled-state checks, which report raw values
 and grade scaled ones, build each such row with `pex_runner.check_row`.
 Each graded leaf hands its per-corner
-evaluator to `Bench` as `grade_corner(cid, supply, raw, reference_tb)`. The
-runner reads the schematic reference testbench once, with the run's inputs and
-before it submits to KLT, so a run is graded against the limits in force at its
-launch: an edit to that file while the job runs does not change them. KLT never
-reads that file, so it is not among the inputs compared on return. If it cannot
-be read, the runner exits 2 and submits nothing. A dry run and the driver
-benches do not read it. The runner then passes it to
+evaluator to `Bench` as `grade_corner(cid, supply, raw, reference_tb)`. For
+every bench the runner reads the committed reference record once, with the run's
+inputs and before it submits to KLT, and passes the decoded document to the
+equivalence gate: an edit to that record while the job runs does not change the
+values the schematic leg is compared with. It reads the schematic reference
+testbench the same way for a graded bench, so a run is graded against the
+limits in force at its launch: an edit to that file while the job runs does not
+change them. KLT never reads either file, so neither is among the inputs
+compared on return. A record or rules that cannot be read -- missing, invalid
+JSON or not a JSON object -- make the runner exit 2 for that bench and submit
+nothing; a combined driver run still goes on to its other bench (issue #2116).
+A dry run reads neither file, and the driver benches do not read the testbench.
+The runner then passes it to
 `pex_runner.grade_corners`, the one report assembly in
 `sim/harness/pex_runner.py`: it
 reads each requested corner's id, supply and raw extracted measurements through
