@@ -476,6 +476,39 @@ def test_stored_record_claims_corner_with_no_manifest_evidence(tmp_path):
     assert any("shows no campaign evidence" in p and "binding" in p for p in problems), problems
 
 
+def two_receivers():
+    s = synth_spec()
+    s["receivers"].append(dict(s["receivers"][0], id="r2"))
+    return s
+
+
+TT_BINDING = ("covers 2 of the 4 corner(s) mc.json declares and makes no claim about `fs100v36`, `sf40v36`")
+
+
+@pytest.mark.parametrize(("spec", "claim", "requests", "missing"), [
+    (synth_spec, {}, campaign_entries(RID, ["tt"])[:1], ["r-tt-control.request.json"]),
+    (two_receivers, {}, campaign_entries(RID, ["tt"]), ["r2-tt-control.request.json", "r2-tt-nominal.request.json"]),
+    (spec4, {"corners_run": f"tt: tt_mm / 27 C / 3.3 V; binding: ff_mm / 100 C / 3.3 V ({TT_BINDING})",
+             "result": f"PASS -- ok -- this record {TT_BINDING}"},
+     campaign_entries(RID, ["tt", "binding"])[:3], ["r-binding-control.request.json"]),
+], ids=["control", "receiver", "second-corner"])
+def test_stored_record_lacking_a_request_of_a_claimed_corner_is_rejected(tmp_path, spec, claim, requests, missing):
+    """A claimed corner is whole only with the nominal and the control request of every receiver
+    (`ml._campaigns`, the list `derive` holds committed evidence to): one nominal request used to
+    cover its corner (#2132). A manifest that froze another mc.json keeps the older check, because
+    the run's receivers are then unknown."""
+    exp = make_exp(tmp_path, spec())
+    name = f"x-mismatch-{RID}.manifest.json"
+    msha, data = write_manifest(tmp_path, name, [entry(f"x-mismatch/{RID}/mc.json",
+                                                       (exp / "testbench/mc.json").read_bytes()), *requests])
+    assert ml.stored_coverage(sfields(sha=msha, **claim), RID, exp, data) == [
+        f"{RID}: the cited manifest lacks campaign request(s) {missing}: a covered corner needs a nominal and a "
+        "control request for every receiver mc.json declares"]
+    msha, data = write_manifest(tmp_path, name, [entry(f"x-mismatch/{RID}/mc.json", b"frozen-but-different"),
+                                                 *requests])
+    assert ml.stored_coverage(sfields(sha=msha, **claim), RID, exp, data) == []
+
+
 def test_stored_manifest_without_campaign_objects_fails_closed(tmp_path):
     exp = make_exp(tmp_path)
     msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
@@ -1060,6 +1093,9 @@ def test_a_missing_control_skips_grading_and_omits_the_report(tree, monkeypatch)
     members = stored()
     assert members[f"{STEM['nominal']}.report.json"] == sha(reports["nominal"])
     assert f"{STEM['control']}.report.json" not in members
+    # the lint asks a stored record for every request, never for a report: both requests were kept
+    assert {f"{STEM[k]}.request.json" for k in KINDS} <= set(members)
+    assert ml.lint_experiment(tree) == []
 
 
 @pytest.mark.parametrize("kind", KINDS)

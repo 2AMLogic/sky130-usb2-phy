@@ -920,6 +920,12 @@ Choices worth knowing:
     under a declared id, a duplicate, a **missing or empty** declaration, corners the manifest ran but
     the record does not claim, and a coverage statement other than the one the runner writes are all
     rejected, so the lint cannot be satisfied by declaring less coverage than was run;
+  - within a covered corner both paths hold the record to one campaign list
+    (`mismatch_lint._campaigns`: a nominal and a negative-control request for every receiver, what the
+    runner stages and never records a subset of). A stored record whose manifest archived the live
+    `mc.json` and lacks one of those request objects is rejected, naming it — one nominal request no
+    longer stands for its corner (issue #2132). The reports stay optional: a `FAIL` record of a
+    campaign that returned none still has both requests;
   - coverage is only the corner axis. Row coverage for sign-off is still decided by the manifest
     `spec_rows` citations (`signoff/README.md` item 6), so a partial record cannot flip a row to `met`.
   - an unknown id is an error naming the declared ids, and a repeated id selects once.
@@ -958,9 +964,11 @@ nothing written if it is unusable; `--no-write` does not need the store. `mismat
 stored record's manifest citation and Stored evidence table, cross-checks its `Corners run`
 coverage declaration against the committed manifest (`stored_coverage`: the campaign object names
 reveal which corners ran; when the manifest's `mc.json` sha256 equals the live `testbench/mc.json`
-the corner definitions are compared too, and a record covering fewer corners than `mc.json`
-declares must carry, in **Corners run** and in **Result**, the statement the runner writes for it
-(`mismatch.coverage_clause`). Otherwise the check degrades to corner ids plus the record's own
+the corner definitions are compared too, every claimed corner must have the nominal and the
+control request of each receiver among the manifest's objects (issue #2132), and a record covering
+fewer corners than `mc.json` declares must carry, in **Corners run** and in **Result**, the
+statement the runner writes for it (`mismatch.coverage_clause`). Otherwise the check degrades to
+corner ids plus the record's own
 statement, compared with the one the runner writes for the declared corners and the corners the
 statement makes no claim about — nothing committed records the frozen corner set, so those are
 taken on the record's word and a missing statement passes), and fails a record

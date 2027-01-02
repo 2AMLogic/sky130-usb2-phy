@@ -27,6 +27,9 @@ Campaign and yield completeness is checked against the corners the record *decla
 one corner per record. On the committed-evidence path that declaration is checked against the
 frozen `mc.json` and fails closed (`covered_corners`); on the stored-evidence path the record's
 `Corners run` declaration is cross-checked against the committed manifest (`stored_coverage`).
+Both paths hold a covered corner to one campaign list (`_campaigns`): a nominal and a control
+request for every receiver. Committed evidence is compared with it outright; a stored record is,
+by the request objects its manifest names, whenever the manifest's `mc.json` is the live one.
 Neither path lets a record declare less coverage than was run and pass — but a stored record's
 PASS/FAIL verdict is still not re-derivable here: those bytes live in the artifact store.
 """
@@ -165,6 +168,15 @@ def _num_eq(text: str, value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and float(text) == float(value)
 
 
+def _campaigns(receivers, corners) -> set[tuple[str, str, str]]:
+    """The `(receiver, corner, kind)` campaigns a complete claim about `corners` consists of.
+
+    The runner stages a nominal and a control request for every receiver at every corner it
+    covers and records no subset of them (`mismatch.run`), so `derive` and `stored_coverage` both
+    take a record's required campaigns from here."""
+    return {(r, c, k) for r in receivers for c in corners for k in ("nominal", "control")}
+
+
 def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
                     read_spec: SpecReader | None = None) -> list[str]:
     """Corner coverage of a stored-citation record, re-derived from committed bytes only.
@@ -173,15 +185,20 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     but the corners it ran are: the cited manifest is committed and its campaign object names are
     `campaign_stem()` = `<receiver>-<corner>-<kind>`, so the forward membership test
     `<receiver>-<corner>-nominal.request.json` among the entry basenames yields the corner set
-    that actually ran. `data` is that manifest -- the one the record's Links citation resolved to,
-    already loaded by the caller (`check_record`), so the table and coverage checks cannot each
-    pick a different citation. This fails closed on the same shapes `covered_corners` rejects on the
+    that actually ran, and the request names of `_campaigns` say whether a corner ran whole.
+    `data` is that manifest -- the one the record's Links citation resolved to, already loaded by
+    the caller (`check_record`), so the table and coverage checks cannot each pick a different
+    citation. This fails closed on the same shapes `covered_corners` rejects on the
     committed path (an empty or unparseable declaration, an id the live mc.json does not declare,
     a duplicate, and a covered corner whose rendered definition differs) plus the shape this check
     exists for: a manifest showing corners the record does not claim to cover. When the manifest's
-    mc.json sha256 equals the live `testbench/mc.json` the two specs are byte-identical and the
-    corner definitions are compared; when they differ the frozen spec is out of reach and the
-    check degrades to ids plus the record's own coverage statement.
+    mc.json sha256 equals the live `testbench/mc.json` the two specs are byte-identical: the
+    corner definitions are compared, and every claimed corner must have the request of each of
+    its campaigns in the manifest (`_campaigns` over the live receivers; a missing one is named),
+    because the runner stores every request it staged, whether or not the campaign returned a
+    report. When they differ the frozen spec is out of reach -- a later spec may have added a
+    receiver the run never had -- and the check degrades to ids plus the record's own coverage
+    statement.
 
     Corners run and Result are each compared with the statement the runner writes
     (`mm.coverage_clause`); anything else that reads as one is rejected. Against a byte-identical
@@ -205,20 +222,21 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     corners = {c["id"]: c for c in spec.get("corners", []) if isinstance(c, dict) and isinstance(c.get("id"), str)}
     if not rcv_ids or not corners:
         return bad + [f"{rid}: live mc.json declares no receivers/corners; corner coverage cannot be checked"]
-    nominal = {f"{mm.campaign_stem(r, c, 'nominal')}{mm.REQUEST_SUFFIX}": c for r in rcv_ids for c in corners}
-    if len(nominal) != len(rcv_ids) * len(corners):
+    requests = {f"{mm.campaign_stem(*t)}{mm.REQUEST_SUFFIX}": t for t in _campaigns(rcv_ids, corners)}
+    if len(requests) != 2 * len(rcv_ids) * len(corners):
         return bad + [f"{rid}: mc.json receivers x corners yields ambiguous campaign object names; "
                       f"coverage cannot be derived from the manifest"]
-    ran: set[str] = set()
+    found: set[str] = set()  # the campaign requests the manifest names
     shas: set[str] = set()  # distinct digests of the frozen mc.json object(s)
     for e in data["entries"]:
         if not isinstance(e, dict):
             continue
         base = (e.get("name") or "").rsplit("/", 1)[-1]
-        if base in nominal:
-            ran.add(nominal[base])
+        if base in requests:
+            found.add(base)
         elif base == "mc.json" and isinstance(e.get("sha256"), str):
             shas.add(e["sha256"])
+    ran = {requests[name][1] for name in found if requests[name][2] == "nominal"}
     if not ran:
         return bad + [f"{rid}: the cited manifest has no mismatch campaign object "
                       f"(<receiver>-<corner>-nominal{mm.REQUEST_SUFFIX}); no corner coverage could be established"]
@@ -258,6 +276,11 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
             elif (d["proc"] != str(corners[cid].get("process")) or not _num_eq(d["temp"], corners[cid].get("temperature_c"))
                   or not _num_eq(d["volt"], corners[cid].get("supply_v"))):
                 bad.append(f"{rid}: covered corner {cid!r} differs from the corner the live mc.json declares")
+        missing = sorted(name for name, (_, corner, _) in requests.items()
+                         if corner in declared and name not in found)
+        if missing:
+            bad.append(f"{rid}: the cited manifest lacks campaign request(s) {missing}: a covered corner "
+                       f"needs a nominal and a control request for every receiver mc.json declares")
     ids = list(declared)
     for fname in ("Corners run", "Result"):
         said = COVERAGE_RE.findall(fields.get(fname, ""))
@@ -333,7 +356,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
     if covered is None:
         return None, bad + cov_bad
     failing: list[str] = []
-    want = {(r, c, k) for r in rcvs for c in covered for k in ("nominal", "control")}
+    want = _campaigns(rcvs, covered)
     got = {(c["receiver"], c["corner"], c["kind"]) for c in m.get("campaigns", [])}
     if want != got:
         bad.append(f"{rid}: campaigns {sorted(got)} != declared receivers x covered corners "
