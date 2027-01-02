@@ -366,6 +366,14 @@ def test_spec_loader_returns_the_bytes_of_its_one_read(tmp_path, monkeypatch):
 
 RCV = {"limits": {"vth": {}, "lvl": {}}, "spread_measures": ["vth"],
        "control": {"must_detect": ["vth"]}}
+MC = {"n": 400, "n_control": 50, "seed": 7, "vary": "mismatch"}  # `synth_spec`'s, and the counts `ymeas` reports
+
+
+def ycontrol(**kw):
+    """A detected negative control as `klt yield` reports one beside its measurement: the counts
+    of its 50 samples (it has no `inconclusive`), `kw` merged in."""
+    return {"n": 50, "errored": 0, "failed_unmeasurable": 0, "censored": 0, "verdict": "detected",
+            "yield": {"empirical": {"estimate": 0.0}}, **kw}
 
 
 def ymeas(name, **kw):
@@ -374,14 +382,15 @@ def ymeas(name, **kw):
          "distribution": {"stddev": 0.004, "mean": -0.07, "min": -0.09, "max": -0.05},
          "yield": {"empirical": {"estimate": 1.0, "confidence_interval": {"low": 0.9908, "high": 1.0}}},
          "sample_size": {"verdict": "sufficient"},
-         "negative_control": {"verdict": "detected", "yield": {"empirical": {"estimate": 0.0}}}}
+         "negative_control": ycontrol()}
     m.update(kw)
     return m
 
 
 def test_grade_accepts_a_good_report():
-    digest, probs = mm.grade(RCV, {"measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]})
-    assert probs == [] and digest["vth"]["negative_control_verdict"] == "detected"
+    digest, probs, miscounted = mm.grade(RCV, {"measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]},
+                                         MC)
+    assert probs == [] and miscounted == [] and digest["vth"]["negative_control_verdict"] == "detected"
 
 
 @pytest.mark.parametrize("tamper,needle", [
@@ -394,13 +403,142 @@ def test_grade_accepts_a_good_report():
     ({"distribution": {"stddev": 0.0}}, "did not vary"),
 ])
 def test_grade_rejects(tamper, needle):
-    _, probs = mm.grade(RCV, {"measurements": [ymeas("vth", **tamper), ymeas("lvl")]})
+    _, probs, _ = mm.grade(RCV, {"measurements": [ymeas("vth", **tamper), ymeas("lvl")]}, MC)
     assert any(needle in p for p in probs), probs
 
 
 def test_grade_rejects_a_missing_measurement():
-    _, probs = mm.grade(RCV, {"measurements": [ymeas("vth")]})
-    assert any("lvl" in p and "missing" in p for p in probs)
+    _, probs, miscounted = mm.grade(RCV, {"measurements": [ymeas("vth")]}, MC)
+    assert any("lvl" in p and "missing" in p for p in probs) and miscounted == []
+
+
+# ---------------------------------------------------------------- yield sample accounting (#2128)
+
+# the two legs of a measurement: (how a finding names it, the samples MC requests for it)
+LEG_REQUESTS = [("nominal", MC["n"]), ("negative-control", MC["n_control"])]
+BOTH_LEGS = pytest.mark.parametrize(("leg", "requested"), LEG_REQUESTS, ids=[leg for leg, _ in LEG_REQUESTS])
+
+
+def leg_counts(leg, **counts):
+    """`ymeas("vth")` with `counts` merged into the counts `klt yield` reports for `leg`."""
+    if leg == "nominal":
+        return ymeas("vth", **counts)
+    return ymeas("vth", negative_control=ycontrol(**counts))
+
+
+def miscount(leg, total, requested, name="vth"):
+    return f"{name}: the yield report accounts for {total} {leg} samples, the request asked for {requested}"
+
+
+@pytest.mark.parametrize("extra", [-1, 1], ids=["one-short", "one-extra"])
+@BOTH_LEGS
+def test_a_leg_that_does_not_account_for_its_request_is_a_count_finding_alone(leg, requested, extra):
+    """One reading of one measurement is missing from a leg, or one too many is in it, and klt
+    still judges the leg: status `pass`, a `sufficient` sample size, a detected control. The
+    finding names the measurement, the leg and both counts. It is returned apart from the
+    criteria, which stay as klt's verdicts leave them, and the digest is the report's own."""
+    clean, _, _ = mm.grade(RCV, {"measurements": [ymeas("vth"), ymeas("lvl")]}, MC)
+    digest, probs, miscounted = mm.grade(
+        RCV, {"measurements": [leg_counts(leg, n=requested + extra), ymeas("lvl")]}, MC)
+    assert probs == [] and miscounted == [miscount(leg, requested + extra, requested)]
+    assert digest["lvl"] == clean["lvl"] and digest["vth"]["status"] == "pass"
+    assert digest["vth"] == {**clean["vth"], "n": (requested + extra) if leg == "nominal" else MC["n"]}
+
+
+@BOTH_LEGS
+def test_samples_left_out_of_a_legs_yield_count_toward_the_samples_it_accounts_for(leg, requested):
+    """A leg accounts for the readings its yield is over plus the ones klt left out of it: two
+    short with one errored and one censored is every sample requested, and one of them gone
+    unreported is a sample short. The nominal leg's left-out samples stay criteria findings."""
+    left_out = {"errored": 1, "censored": 1}
+    _, probs, miscounted = mm.grade(RCV, {"measurements": [leg_counts(leg, n=requested - 2, **left_out),
+                                                           ymeas("lvl")]}, MC)
+    assert miscounted == [] and len(probs) == (2 if leg == "nominal" else 0)
+    _, _, miscounted = mm.grade(RCV, {"measurements": [leg_counts(leg, n=requested - 2, errored=1),
+                                                       ymeas("lvl")]}, MC)
+    assert miscounted == [miscount(leg, requested - 1, requested)]
+
+
+def test_every_measurement_and_leg_is_counted_against_its_own_request():
+    """Both legs of both measurements off at once: four findings, in measurement order, the
+    nominal leg held to `n` and the control to `n_control`."""
+    yld = {"measurements": [ymeas("vth", n=399, negative_control=ycontrol(n=51)),
+                            ymeas("lvl", n=401, negative_control=ycontrol(n=49))]}
+    assert mm.grade(RCV, yld, MC)[2] == [
+        miscount("nominal", 399, 400), miscount("negative-control", 51, 50),
+        miscount("nominal", 401, 400, "lvl"), miscount("negative-control", 49, 50, "lvl")]
+    swapped = {"n": 50, "n_control": 400}
+    assert mm.grade(RCV, {"measurements": [ymeas("vth", n=50, negative_control=ycontrol(n=400)),
+                                           ymeas("lvl", n=50, negative_control=ycontrol(n=400))]}, swapped)[2] == []
+
+
+NOT_APPLICABLE = {"verdict": "not_applicable", "reason": "one-sided defect: the skew cannot degrade this measurement"}
+
+
+@pytest.mark.parametrize("measurement", [
+    pytest.param(ymeas("lvl", negative_control=None), id="no-control"),
+    pytest.param(ymeas("lvl", negative_control=NOT_APPLICABLE), id="control-not-applicable"),
+    pytest.param(ymeas("lvl", negative_control=ycontrol(n=None)), id="control-n-null"),
+    pytest.param(ymeas("lvl", n=None), id="nominal-n-null"),
+    pytest.param({k: v for k, v in ymeas("lvl").items() if k != "n"}, id="nominal-n-missing"),
+])
+def test_a_leg_that_reports_no_n_is_not_counted(measurement):
+    """A leg without an `n` (a control klt marks `not_applicable` carries a verdict and a reason
+    only) has no total to compare, as in the lint's accounting before it moved here (#1432). The
+    other leg of the same measurement is still counted."""
+    assert mm.grade(RCV, {"measurements": [ymeas("vth"), measurement]}, MC)[2] == []
+    if measurement.get("n") is None:  # the nominal leg is the one without a count
+        short, finding = {"negative_control": ycontrol(n=49)}, miscount("negative-control", 49, 50, "lvl")
+    else:
+        short, finding = {"n": 399}, miscount("nominal", 399, 400, "lvl")
+    assert mm.grade(RCV, {"measurements": [ymeas("vth"), {**measurement, **short}]}, MC)[2] == [finding]
+
+
+@BOTH_LEGS
+def test_a_left_out_count_that_is_null_or_missing_adds_nothing(leg, requested):
+    """`null` and absent left-out counts are zero samples (#1432): the control leg never reports
+    `inconclusive`, and a leg whose `n` is the request accounts for it without the others."""
+    nulls = leg_counts(leg, errored=None, failed_unmeasurable=None, censored=None, inconclusive=None)
+    bare = nulls if leg == "nominal" else ymeas("vth", negative_control={"n": requested, "verdict": "detected"})
+    for measurement in (nulls, bare):
+        assert mm.grade(RCV, {"measurements": [measurement, ymeas("lvl")]}, MC)[2] == []
+    assert mm.accounting_problems("vth", leg, {"n": requested - 1}, requested) == [
+        miscount(leg, requested - 1, requested)]
+
+
+def test_a_spec_that_requests_no_count_for_a_leg_leaves_every_count_a_finding():
+    """A `monte_carlo` block without `n_control` requests no control samples: the 50 the control
+    accounts for are a finding, not an error and not a pass."""
+    assert mm.grade(RCV, {"measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}, {"n": 400})[2] == [
+        miscount("negative-control", 50, None)]
+
+
+COMMITTED_YIELDS = sorted(SIM.glob("*/campaigns/*/*.yield.json"))
+
+
+def test_the_committed_yield_reports_account_for_the_samples_their_specs_request():
+    """The shared accounting on every `klt yield` report committed before the artifact store, each
+    against the `mc.json` frozen beside it: every measurement's nominal leg accounts for `n`
+    samples and every control for `n_control`, the digest is the one `evidence.json` recorded,
+    and a reading taken from either leg of the first measurement is that leg's finding alone."""
+    assert len(COMMITTED_YIELDS) == 6
+    for path in COMMITTED_YIELDS:
+        spec = json.loads((path.parent / "mc.json").read_text())
+        manifest = json.loads((path.parent / "evidence.json").read_text())
+        row, = (y for y in manifest["yields"] if y["yield"] == path.name)
+        rcv, = (r for r in spec["receivers"] if r["id"] == row["receiver"])
+        mc = spec["monte_carlo"]
+        yld = json.loads(path.read_text())
+        digest, probs, miscounted = mm.grade(rcv, yld, mc)
+        assert (digest, probs, miscounted) == (row["measurements"], [], [])
+        first = yld["measurements"][0]
+        assert first["n"] == mc["n"] and first["negative_control"]["n"] == mc["n_control"]
+        first["n"] -= 1
+        assert mm.grade(rcv, yld, mc)[2] == [miscount("nominal", mc["n"] - 1, mc["n"], first["name"])]
+        first["n"] += 1
+        first["negative_control"]["n"] -= 1
+        assert mm.grade(rcv, yld, mc)[1:] == ([], [miscount("negative-control", mc["n_control"] - 1,
+                                                            mc["n_control"], first["name"])])
 
 
 def test_pdk_problems_demand_staged_pinned_models():
@@ -666,7 +804,7 @@ def build_tree(tmp_path, tweak=None):
     yld = {"status": "pass", "measurements": [ymeas("vth", n=400), ymeas("lvl", n=400, negative_control=None)]}
     if tweak:
         tweak(spec, files, samples, yld)
-    digest, _ = mm.grade(rcv, yld)
+    digest, _, _ = mm.grade(rcv, yld, spec["monte_carlo"])
     files.update({"r-tt.samples.json": json.dumps(samples).encode(), "r-tt.limits.json": json.dumps(limits).encode(),
                   "r-tt.yield.json": json.dumps(yld).encode()})
     manifest = {"schema": mm.EVIDENCE_SCHEMA, "record_id": RID, "experiment": "x-mismatch", "status": "PASS",
@@ -856,6 +994,55 @@ def test_the_lint_counts_samples_through_the_runners_rule(tmp_path, monkeypatch)
     monkeypatch.setattr(mm, "sample_count_problems", spy)
     assert lint(exp) == [f"{RID}: r-tt-{kind}: counted" for kind in ("nominal", "control")]
     assert calls == [("r-tt-nominal", 400, 400), ("r-tt-control", 50, 50)]
+
+
+def miscounted_leg(leg, total):
+    """A `build_tree` tweak: the first measurement's `leg` accounts for `total` samples."""
+    def tw(spec, files, samples, yld):
+        counts = yld["measurements"][0] if leg == "nominal" else yld["measurements"][0]["negative_control"]
+        counts["n"] = total
+    return tw
+
+
+@pytest.mark.parametrize("extra", [-1, 1], ids=["one-short", "one-extra"])
+@BOTH_LEGS
+def test_a_committed_yield_report_with_a_miscounted_leg_is_a_structural_error(tmp_path, leg, requested, extra):
+    """A PASS record whose yield report accounts for a sample too few, or one too many, in either
+    leg of a measurement, its digest recorded as the report has it: the lint names the yield
+    file, the measurement, the leg and both counts, as an error with the evidence rather than a
+    criterion the record failed. The nominal leg was the lint's own count; the control had none."""
+    exp = build_tree(tmp_path, miscounted_leg(leg, requested + extra))
+    assert lint(exp) == [f"{RID}: r-tt.yield.json: {miscount(leg, requested + extra, requested)}"]
+
+
+def test_a_fail_record_is_not_excused_a_miscounted_leg(tmp_path):
+    """The count is not a criterion a FAIL record can state: a FAIL record over the same
+    miscounted report keeps the structural finding, beside the criteria that all re-derive."""
+    exp = build_tree(tmp_path, miscounted_leg("negative-control", 49))
+    cdir = exp / "campaigns" / RID
+    manifest = json.loads((cdir / "evidence.json").read_text())
+    files = {name: (cdir / name).read_bytes() for name in manifest.pop("files")}
+    manifest.update(status="FAIL", problems=[f"r-tt: {miscount('negative-control', 49, 50)}"])
+    write_tree(exp, cdir, files, manifest)
+    assert lint(exp) == [f"{RID}: r-tt.yield.json: {miscount('negative-control', 49, 50)}",
+                         f"{RID}: FAIL record, but every criterion re-derives as met"]
+
+
+def test_the_lint_accounts_for_yield_samples_through_the_runners_rule(tmp_path, monkeypatch):
+    """The lint has no accounting of its own: the shared helper is handed both legs of every
+    graded measurement with the count the frozen `mc.json` requests for each (a measurement
+    without a control hands over no counts), and its findings are the lint's."""
+    exp = build_tree(tmp_path)
+    calls = []
+
+    def spy(name, leg, counts, requested):
+        calls.append((name, leg, counts.get("n"), requested))
+        return [f"{name}: {leg} counted"]
+    monkeypatch.setattr(mm, "accounting_problems", spy)
+    assert lint(exp) == [f"{RID}: r-tt.yield.json: {name}: {leg} counted"
+                         for name in ("vth", "lvl") for leg in ("nominal", "negative-control")]
+    assert calls == [("vth", "nominal", 400, 400), ("vth", "negative-control", 50, 50),
+                     ("lvl", "nominal", 400, 400), ("lvl", "negative-control", None, 50)]
 
 
 FLEET = [f"klt-sim-nominal-{host}" for host in range(4)]

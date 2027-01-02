@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import sys
+from collections import Counter
 from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -19,8 +20,8 @@ from conftest import fake_put_files, publish_during_upload, track_opens
 from harness import (evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
 from harness.integrity import sha256_bytes as sha
-from test_mismatch import (DIFF_CAMPAIGN, EXPERIMENTS, PINNED_LIBRARY, PINS, install_pinned_pdk, synth_spec,
-                           ymeas)
+from test_mismatch import (BOTH_LEGS, DIFF_CAMPAIGN, EXPERIMENTS, PINNED_LIBRARY, PINS, install_pinned_pdk,
+                           leg_counts, miscount, synth_spec, ycontrol, ymeas)
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
@@ -939,16 +940,18 @@ def track_output_copies(monkeypatch, work):
     return copied, deleted
 
 
-def klt_stubbed(monkeypatch, envelope, consumed, replaced=None, stderr=""):
+def klt_stubbed(monkeypatch, envelope, consumed, replaced=None, stderr="", yld=None):
     """Every klt verb stands in and the record id is fixed: `sim --batch-set` prints `envelope`
     for the reports already on disk (None: a collection resubmits nothing), `yield-samples` hands
     back the staged report bytes it was given in `consumed` by staged name, `yield` passes.
     `replaced` is the kind whose staged report another writer overwrites (`restaged`) right after
     `yield-samples` read it.
-    `stderr` is what `sim --batch-set` writes to its standard error."""
+    `stderr` is what `sim --batch-set` writes to its standard error.
+    `yld` is the report `yield` prints in place of one whose legs account for every sample the
+    requests ask for."""
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
     monkeypatch.setattr(runner, "tool_version", lambda cmd: "klt test")
-    yld = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
+    yld = yld or {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
 
     def fake_run(cmd, cwd, env=None):
         if cmd[1] == "sim":
@@ -1010,8 +1013,8 @@ def test_stored_yield_matches_the_graded_files(tree, tmp_path, monkeypatch, coll
     if replaced:
         grade = mm.grade
 
-        def grade_then_replace(rcv, yld):
-            result = grade(rcv, yld)
+        def grade_then_replace(*args):
+            result = grade(*args)
             (work / f"r-tt.{replaced}.json").write_bytes(replacement)
             return result
 
@@ -1569,21 +1572,22 @@ def test_a_retry_with_another_sample_count_does_not_replace_the_full_report(tree
         ("earlier", True, f"klt-sim-earlier-{k}") for k in KINDS)
 
 
-@pytest.mark.parametrize("short", [None, *KINDS], ids=["complete", "short-nominal", "short-control"])
-@pytest.mark.parametrize("name", EXPERIMENTS)
-def test_every_committed_experiment_counts_the_samples_its_requests_ask_for(name, short, tmp_path, monkeypatch,
-                                                                            capsys):
-    """Each committed experiment over every corner it declares, the fleet and `klt yield` standing
-    in: every staged request asks for the count its `mc.json` configures for its kind; a
-    submission whose reports hold those counts passes; one whose last nominal (or control) report
-    is a draw short exits 2, naming that campaign and the two counts."""
+def submit_committed_experiment(name, tmp_path, monkeypatch, *, short=None, off=None):
+    """`name`, a committed experiment, submitted `--no-write` over every corner it declares, the
+    fleet and `klt yield` standing in. Each report holds the draws its request asks for, less one
+    in the last report of kind `short`. Each yield report passes every measurement the limits
+    name, both legs accounting for the counts `mc.json` requests; `off`, a `(leg, extra)`, puts
+    the last measurement's `leg` of the last (receiver, corner) `extra` samples off its request.
+    Returns `(exit status, spec, {stem: samples asked for}, {stem: samples drawn})`."""
     spec = mm.load_spec(SIM / name)
+    mc = spec["monte_carlo"]
     monkeypatch.setattr(mx, "SIM_DIR", SIM)
     monkeypatch.setattr(runner, "WORK_DIR", tmp_path)
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
     monkeypatch.setattr(runner, "check_env_with_sections",
                         lambda matrix: (dict(ENV), [c["process"] for c in spec["corners"]]))
     asked, drawn = {}, {}
+    last_pair = f"{spec['receivers'][-1]['id']}-{spec['corners'][-1]['id']}.samples.json"
 
     def klt(cmd, cwd, env=None):
         out = "{}"
@@ -1603,12 +1607,28 @@ def test_every_committed_experiment_counts_the_samples_its_requests_ask_for(name
             out = json.dumps({"requests": entries})
         elif cmd[1] == "yield":
             limits = json.loads((cwd / cmd[cmd.index("--limits") + 1]).read_text())
-            out = json.dumps({"status": "pass", "measurements": [ymeas(m) for m in limits["measurements"]]})
+            counts = [{"nominal": mc["n"], "negative-control": mc["n_control"]} for _ in limits["measurements"]]
+            if off and cmd[2] == last_pair:
+                counts[-1][off[0]] += off[1]
+            out = json.dumps({"status": "pass", "measurements": [
+                ymeas(m, n=held["nominal"], negative_control=ycontrol(n=held["negative-control"]))
+                for m, held in zip(limits["measurements"], counts)]})
         return CompletedProcess(cmd, 0, out, "")
 
     monkeypatch.setattr(mm, "_run", klt)
 
-    status = mm.run(name, "klt", None, 4, False)
+    return mm.run(name, "klt", None, 4, False), spec, asked, drawn
+
+
+@pytest.mark.parametrize("short", [None, *KINDS], ids=["complete", "short-nominal", "short-control"])
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_every_committed_experiment_counts_the_samples_its_requests_ask_for(name, short, tmp_path, monkeypatch,
+                                                                            capsys):
+    """Each committed experiment over every corner it declares, the fleet and `klt yield` standing
+    in: every staged request asks for the count its `mc.json` configures for its kind; a
+    submission whose reports hold those counts passes; one whose last nominal (or control) report
+    is a draw short exits 2, naming that campaign and the two counts."""
+    status, spec, asked, drawn = submit_committed_experiment(name, tmp_path, monkeypatch, short=short)
 
     mc = spec["monte_carlo"]
     assert asked == {mm.campaign_stem(r["id"], c["id"], k): mc[key] for r in spec["receivers"]
@@ -1618,18 +1638,111 @@ def test_every_committed_experiment_counts_the_samples_its_requests_ask_for(name
     out = capsys.readouterr().out
     if short is None:
         assert status == 0 and findings == [] and "BATCH ERROR" not in out
+        assert "status PASS; problems: 0\n" in out
     else:
         assert status == 2 and len(findings) == 1 and f"BATCH ERROR: {findings[0]}\n" in out
+
+
+# ---- each leg of a yield measurement accounts for the samples its request asked for (#2128) -------
+
+@pytest.mark.parametrize("record", [True, False], ids=["recorded", "no-write"])
+@pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
+@MISCOUNTS
+@BOTH_LEGS
+def test_a_yield_leg_without_the_samples_its_request_asked_for_fails_the_run(tree, monkeypatch, capsys, leg,
+                                                                             requested, extra, collected, record):
+    """Both reports hold every draw their requests ask for, each simulated on the host the
+    envelope names, so the batch checks find nothing. One reading of `vth` is missing from a
+    leg, or one too many is in it, and `klt yield` passes the measurement with a sufficient
+    sample size. The run is graded and is a FAIL on that finding alone (exit 1), on a submission
+    and on a collection. Recorded, the FAIL record states it and keeps both reports and the
+    yield report as the evidence, the digest as klt reported it, and the stored record lints
+    clean; unrecorded, nothing is written."""
+    total = requested + extra
+    yld = {"status": "pass", "measurements": [leg_counts(leg, n=total), ymeas("lvl", negative_control=None)]}
+    reports = {k: campaign_report(k, f"klt-sim-{k}") for k in KINDS}
+    finished, envelope = batch_set_dir("finished" if collected else RUN_ID, tree, reports)
+    consumed = {}
+    klt_stubbed(monkeypatch, None if collected else envelope, consumed, yld=yld)
+    before = written(tree)
+
+    status = mm.run("x-mismatch", "klt", None, 4, record, from_work=[finished] if collected else None)
+
+    finding = f"r-tt: {miscount(leg, total, requested)}"
+    out = capsys.readouterr().out
+    assert status == 1 and "BATCH ERROR" not in out
+    assert f"  {'r-tt':<16} yield status pass; problems 1\nstatus FAIL; problems: 1\n  - {finding}\n" in out
+    assert consumed == {f"{STEM[k]}.report.json": raw for k, raw in reports.items()}
+    if not record:
+        assert written(tree) == before and not (runner.WORK_DIR / ".stage").exists()
+        return
+    assert evidence()["status"] == "FAIL" and evidence()["problems"] == [finding]
+    assert_graded_and_stored(consumed, reports)
+    row, = evidence()["yields"]
+    spec = synth_spec()
+    assert row["yield_status"] == "pass"
+    assert row["measurements"] == mm.grade(spec["receivers"][0], yld, spec["monte_carlo"])[0]
+    assert row["measurements"]["vth"]["n"] == (total if leg == "nominal" else REQUESTED["nominal"])
+    assert stored()[row["yield"]] == sha((json.dumps(yld, indent=2) + "\n").encode())
+    text = (tree / "records" / f"{RUN_ID}.md").read_text()
+    assert "- **Status**: FAIL" in text and f"## Failures\n\n- {finding}\n" in text
+    assert ml.lint_experiment(tree) == []
+
+
+def test_a_report_a_draw_short_and_the_yield_over_it_are_separate_findings(tree, monkeypatch):
+    """The last draw is gone whole from the nominal report, and the yield klt derives from the
+    399 left accounts for 399 samples of each measurement. A recorded run states the report's
+    count, then the count of each measurement's leg as it grades the pair."""
+    samples = REQUESTED["nominal"] - 1
+    reports = {"nominal": campaign_report("nominal", "klt-sim-nominal", samples=samples),
+               "control": campaign_report("control", "klt-sim-control")}
+    _, envelope = batch_set_dir(RUN_ID, tree, reports)
+    yld = {"status": "pass", "measurements": [ymeas("vth", n=samples), ymeas("lvl", n=samples, negative_control=None)]}
+    klt_stubbed(monkeypatch, envelope, {}, yld=yld)
+
+    assert mm.run("x-mismatch", "klt", None, 4, True) == 1
+    assert evidence()["problems"] == [
+        miscounted("nominal", samples),
+        *(f"r-tt: {miscount('nominal', samples, REQUESTED['nominal'], name)}" for name in ("vth", "lvl"))]
+
+
+@MISCOUNTS
+@pytest.mark.parametrize(("leg", "key"), [("nominal", "n"), ("negative-control", "n_control")],
+                         ids=["nominal", "negative-control"])
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_every_committed_experiment_fails_a_yield_leg_that_miscounts_its_request(name, leg, key, extra, tmp_path,
+                                                                                 monkeypatch, capsys):
+    """Each committed experiment as above with every report complete, so nothing stops the run
+    before grading: one measurement of one (receiver, corner) whose yield report accounts for a
+    sample too few, or one too many, in one leg fails the run on that finding alone (exit 1),
+    held to the count `mc.json` configures for the leg. Every other pair is graded as before."""
+    status, spec, asked, drawn = submit_committed_experiment(name, tmp_path, monkeypatch, off=(leg, extra))
+
+    rcv, corner = spec["receivers"][-1], spec["corners"][-1]
+    requested = spec["monte_carlo"][key]
+    finding = f"{rcv['id']}-{corner['id']}: {miscount(leg, requested + extra, requested, list(rcv['limits'])[-1])}"
+    out = capsys.readouterr().out
+    pairs = len(spec["receivers"]) * len(spec["corners"])
+    assert asked == drawn and "BATCH ERROR" not in out
+    assert out.count("; problems 0\n") == pairs - 1 and out.count("yield status pass; problems 1\n") == 1
+    assert status == 1 and out.endswith(f"status FAIL; problems: 1\n  - {finding}\n")
 
 
 DIFF_TT = {k: mm.campaign_stem("diff", "tt", k) for k in KINDS}
 
 
+def readings(report):
+    """How many readings of each measurement the draws of the klt report at `report` hold."""
+    return Counter(m["name"] for row in json.loads(report.read_text())["corners"] for m in row["measurements"])
+
+
 def replay_committed_diff_tt(tmp_path, monkeypatch, edit):
     """A scratch copy of the recorded differential campaign's `tt` batch-set, `edit(kind, report)`
     applied to each of its two reports, collected with `--corner tt --from-work --no-write` under
-    a stubbed klt. Returns `(exit status, the sample sets handed to klt yield, {kind: the samples
-    its request asks for})`."""
+    a stubbed klt. `yield-samples` and `yield` stand in as klt 0.10.18 behaves on these reports:
+    the committed yield report, each measurement's `n` and its control's `n` the readings of it
+    the staged nominal and control reports hold (as committed, 400 and 50 of each). Returns
+    `(exit status, the sample sets handed to klt yield, {kind: the samples its request asks for})`."""
     import run_mismatch
 
     source = tmp_path / "finished"
@@ -1655,9 +1768,16 @@ def replay_committed_diff_tt(tmp_path, monkeypatch, edit):
     def klt(cmd, cwd, env=None):
         assert cmd[1] != "sim", "a collection resubmitted a request"
         out = "{}"
-        if cmd[1] == "yield":
+        if cmd[1] == "yield-samples":
+            out = json.dumps({"readings": {"nominal": readings(cwd / cmd[2]),
+                                           "control": readings(cwd / cmd[cmd.index("--negative-control") + 1])}})
+        elif cmd[1] == "yield":
             graded.append(cmd[2])
-            out = (DIFF_CAMPAIGN / "diff-tt.yield.json").read_text()
+            held = json.loads((cwd / cmd[2]).read_text())["readings"]
+            yld = json.loads((DIFF_CAMPAIGN / "diff-tt.yield.json").read_text())
+            for m in yld["measurements"]:
+                m["n"], m["negative_control"]["n"] = held["nominal"][m["name"]], held["control"][m["name"]]
+            out = json.dumps(yld)
         return CompletedProcess(cmd, 0, out, "")
 
     monkeypatch.setattr(mm, "_run", klt)
@@ -1687,6 +1807,35 @@ def test_the_committed_diff_campaign_is_not_collected_with_a_sample_removed(tmp_
         assert status == 2 and graded == []
         assert (f"BATCH ERROR: {DIFF_TT[kind]}: report has {requested[kind] - 1} Monte Carlo samples, "
                 f"request asked for {requested[kind]}\n") in out
+
+
+@MISCOUNTS
+@pytest.mark.parametrize(("kind", "leg"), [("nominal", "nominal"), ("control", "negative-control")],
+                         ids=["nominal", "control"])
+def test_the_committed_diff_campaign_is_not_a_pass_with_a_reading_removed_or_repeated(tmp_path, monkeypatch, capsys,
+                                                                                      kind, leg, extra):
+    """The replay of #2128 on the same committed evidence: one `vth_cm0p80_v` reading deleted from
+    the last draw of the nominal report (399 readings in 400 draws) or of the control (49 in 50),
+    or repeated in it, every draw, the four fleet hosts and the envelope's job ids intact. The
+    batch checks find nothing and `klt yield` passes the measurement as sufficient. The run is
+    graded and exits 1 naming the measurement, the leg and both counts, where it used to print
+    `status PASS; problems: 0` and exit 0."""
+    def edit(k, report):
+        if k != kind:
+            return
+        last = report["corners"][-1]["measurements"]
+        assert last[0]["name"] == "vth_cm0p80_v"
+        if extra < 0:
+            del last[0]
+        else:
+            last.append(dict(last[0]))
+
+    status, graded, requested = replay_committed_diff_tt(tmp_path, monkeypatch, edit)
+
+    finding = f"diff-tt: {miscount(leg, requested[kind] + extra, requested[kind], 'vth_cm0p80_v')}"
+    out = capsys.readouterr().out
+    assert status == 1 and graded == ["diff-tt.samples.json"] and "BATCH ERROR" not in out
+    assert out.endswith(f"  {'diff-tt':<16} yield status pass; problems 1\nstatus FAIL; problems: 1\n  - {finding}\n")
 
 
 @pytest.mark.parametrize("position", range(4))
