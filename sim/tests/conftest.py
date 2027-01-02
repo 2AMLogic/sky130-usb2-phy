@@ -44,6 +44,18 @@ def fake_put_files(paths, prefix, root, manifest, *, newline=None, extra=()):
     manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}, indent=2) + "\n", newline=newline)
 
 
+def publish_during_upload(monkeypatch, path: Path, data: bytes) -> None:
+    """Another run with the same id publishes `data` at `path` while this run uploads: the file
+    appears after the run's checks for existing evidence and before its own publication. The
+    upload itself then succeeds as `fake_put_files` does."""
+    def put(paths, prefix, root, manifest):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        fake_put_files(paths, prefix, root, manifest)
+
+    monkeypatch.setattr(_es, "put_files", put)
+
+
 @pytest.fixture(autouse=True)
 def no_real_artifact_store(monkeypatch):
     """No test may reach the real artifact broker: stub the store client for every test."""

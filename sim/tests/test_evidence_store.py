@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import run_corners
-from conftest import fake_put_files, render_manifest, track_calls, track_opens
+from conftest import fake_put_files, publish_during_upload, render_manifest, track_calls, track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
 from harness.integrity import sha256_file
 from test_harness import MATRIX, TB, sandbox, stub_klt  # noqa: F401  (fixtures)
@@ -136,26 +136,129 @@ def test_run_corners_exits_4_on_a_manifest_entry_the_run_did_not_upload(sandbox,
     assert len(list(stage.glob("*.log"))) == 45 and (stage / "klt-stderr.txt").read_bytes() == b""
 
 
-@pytest.mark.parametrize("backend_error", [None, "batch job failed"])
-def test_run_corners_preserves_snapshot_created_during_upload(sandbox, monkeypatch, tmp_path, capsys, backend_error):
+# ---- every published file is created exclusively (#2118) ---------------------------------------
+
+PRIOR = b"published by another run with the same id\n"
+
+
+@pytest.mark.parametrize("data,overwrite,later", [
+    (b"bytes \xff\r\n", Path.write_bytes, b"a later run"),
+    ("text \u00b5V\nsecond line\n", Path.write_text, "a later run"),
+], ids=["bytes", "text"])
+def test_write_new_creates_the_file_once_and_keeps_what_is_there(tmp_path, data, overwrite, later):
+    """The shared writer: it makes the directory, returns the path and leaves the bytes the
+    overwriting call it replaced (`write_bytes`, `write_text`) gives for the same data. A second
+    write to that path is refused by name and changes nothing."""
+    path = tmp_path / "bench" / "records" / "rid.md"
+    assert es.write_new(path, data) == path
+    overwrite(tmp_path / "reference", data)
+    written_once = path.read_bytes()
+    assert written_once == (tmp_path / "reference").read_bytes()
+    with pytest.raises(FileExistsError, match=re.escape(f"{path} exists; evidence is append-only")):
+        es.write_new(path, later)
+    assert path.read_bytes() == written_once
+
+
+def test_write_new_refuses_a_path_that_a_check_for_an_existing_file_passes(tmp_path):
+    """A dangling symlink occupies the path, yet `exists()` says it is free: only the exclusive
+    create refuses it, and nothing is written through the link."""
+    target, path = tmp_path / "elsewhere.md", tmp_path / "records" / "rid.md"
+    path.parent.mkdir()
+    path.symlink_to(target)
+    assert not path.exists()
+    with pytest.raises(FileExistsError, match="append-only"):
+        es.write_new(path, "record\n")
+    assert path.is_symlink() and not target.exists()
+
+
+CORNER_ORDER = ("manifest", "snapshot", "record")  # the order a corner run publishes its files in
+
+
+@pytest.mark.parametrize("backend_error", [None, "batch job failed"], ids=["graded", "backend-error"])
+@pytest.mark.parametrize("taken,code", [("manifest", 4), ("snapshot", 3), ("record", 3)])
+def test_run_corners_keeps_a_file_published_during_its_upload(sandbox, monkeypatch, tmp_path, capsys,
+                                                              backend_error, taken, code):
+    """Another run with this record id publishes one of the three files while this run uploads,
+    after its checks for existing evidence. That file keeps the other run's bytes, whether this
+    run graded the grid or records a failed attempt. The run names the occupied path and stops:
+    exit 4 for the manifest, 3 for the snapshot or the record. What it had already published
+    stays, nothing after the occupied file is written, and the staged files are kept."""
     bench = "smoke-inverter"
     stub_klt(monkeypatch, tmp_path, error=backend_error)
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RID)
-    snap = sandbox / bench / "netlist-snapshots" / f"{RID}.spice"
-    prior = b"* snapshot from a concurrent run\n"
+    published = {"manifest": es.manifest_path(bench, RID),
+                 "snapshot": sandbox / bench / "netlist-snapshots" / f"{RID}.spice",
+                 "record": sandbox / bench / "records" / f"{RID}.md"}
+    publish_during_upload(monkeypatch, published[taken], PRIOR)
+    assert run_corners.main([bench]) == code
+    assert f"{published[taken]} exists; evidence is append-only" in capsys.readouterr().err
+    assert published[taken].read_bytes() == PRIOR
+    position = CORNER_ORDER.index(taken)
+    stage = runner.WORK_DIR / ".stage" / bench
+    own = {"manifest": (stage / f"{RID}.manifest.json").read_bytes(),
+           "snapshot": (sandbox / bench / "testbench" / TB["netlist"]).read_bytes()}
+    assert {name: published[name].read_bytes() for name in CORNER_ORDER[:position]} == {
+        name: own[name] for name in CORNER_ORDER[:position]}
+    assert not any(published[name].exists() for name in CORNER_ORDER[position + 1:])
+    assert (stage / RID / "evidence.json").is_file()
 
-    def put_with_collision(paths, prefix, root, manifest):
-        snap.parent.mkdir(parents=True, exist_ok=True)
-        snap.write_bytes(prior)
-        fake_put_files(paths, prefix, root, manifest)
 
-    monkeypatch.setattr(es, "put_files", put_with_collision)
-    assert run_corners.main([bench]) == 3
-    assert f"{snap} exists; evidence is append-only" in capsys.readouterr().err
-    assert snap.read_bytes() == prior
-    assert not (sandbox / bench / "records").exists()
-    assert (runner.WORK_DIR / ".stage" / bench / RID / "evidence.json").is_file()
-    assert es.manifest_path(bench, RID).is_file()
+@pytest.mark.parametrize("taken,code", [("manifest", 4), ("summary", 3)])
+def test_store_cli_keeps_a_file_published_during_its_upload(sandbox, monkeypatch, capsys, taken, code):
+    """The manual store command under the same race: exit 4 and no summary when the manifest was
+    taken, exit 3 with its own manifest left published when the summary was. The staged files stay."""
+    import run_store_evidence
+
+    staged = (sandbox.parent / "work" / "camp" / RID).resolve()
+    staged.mkdir(parents=True)
+    (staged / "a.log").write_bytes(b"abc")
+    published = {"manifest": es.manifest_path("smoke-inverter", RID),
+                 "summary": sandbox / "smoke-inverter" / "campaigns" / f"{RID}.md"}
+    publish_during_upload(monkeypatch, published[taken], PRIOR)
+    assert run_store_evidence.main(["smoke-inverter", str(staged)]) == code
+    captured = capsys.readouterr()
+    assert f"{published[taken]} exists; evidence is append-only" in captured.err and "stored" not in captured.out
+    assert published[taken].read_bytes() == PRIOR
+    scratch = staged.parent / f"{RID}.manifest.json"
+    if taken == "manifest":
+        assert not published["summary"].exists()
+    else:
+        assert published["manifest"].read_bytes() == scratch.read_bytes()
+    assert (staged / "a.log").read_bytes() == b"abc" and scratch.is_file()
+
+
+def test_two_store_commands_for_one_run_id_leave_the_first_publication_intact(sandbox, monkeypatch, capsys):
+    """Two store commands for one bench and run id, staged apart so each has a scratch manifest of
+    its own, with different files and notes. B starts and finishes while A is uploading. B exits 0
+    and its manifest and summary are still there, byte for byte, when A has exited 4. Before
+    #2118 both exited 0 and A replaced both files, leaving a pair the lint accepted."""
+    import run_store_evidence
+
+    bench = "smoke-inverter"
+    stages = {run: (sandbox.parent / "work" / run / "staged").resolve() for run in "ab"}
+    for run, stage in stages.items():
+        stage.mkdir(parents=True)
+        (stage / f"{run}.log").write_bytes(f"measured by {run}".encode())
+    manifest, summary = es.manifest_path(bench, RID), sandbox / bench / "campaigns" / f"{RID}.md"
+    b_run = {}
+
+    def put_a(paths, prefix, root, scratch):
+        monkeypatch.setattr(es, "put_files", fake_put_files)
+        b_run["code"] = run_store_evidence.main([bench, str(stages["b"]), "--run-id", RID, "--note", "campaign B"])
+        b_run["published"] = (manifest.read_bytes(), summary.read_bytes())
+        fake_put_files(paths, prefix, root, scratch)
+
+    monkeypatch.setattr(es, "put_files", put_a)
+    a_code = run_store_evidence.main([bench, str(stages["a"]), "--run-id", RID, "--note", "campaign A"])
+    assert (b_run["code"], a_code) == (0, 4)
+    assert f"{manifest} exists; evidence is append-only" in capsys.readouterr().err
+    assert (manifest.read_bytes(), summary.read_bytes()) == b_run["published"]
+    assert [e["name"] for e in json.loads(manifest.read_bytes())["entries"]] == [f"{bench}/{RID}/b.log"]
+    assert "campaign B" in summary.read_text() and "campaign A" not in summary.read_text()
+    assert lint.check_stored_summary(summary.read_text(), f"campaigns/{RID}.md", sandbox.parent) == []
+    # A lost nothing it needs to store its campaign again under a new run id
+    assert (stages["a"] / "a.log").read_bytes() == b"measured by a"
+    assert (stages["a"].parent / f"{RID}.manifest.json").is_file()
 
 
 # ---- the stored-evidence record ----------------------------------------------------------------

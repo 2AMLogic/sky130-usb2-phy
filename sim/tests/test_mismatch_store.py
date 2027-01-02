@@ -15,7 +15,7 @@ from subprocess import CompletedProcess
 
 import pytest
 
-from conftest import fake_put_files, track_opens
+from conftest import fake_put_files, publish_during_upload, track_opens
 from harness import (evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
 from harness.integrity import sha256_bytes as sha
@@ -334,6 +334,34 @@ def test_spec_edited_after_loading_is_frozen_as_loaded(tree, monkeypatch, collec
     assert f"| `x-mismatch/{RUN}/mc.json` | {len(loaded)} | `{digest}` |" in rec
     assert ("collected (`--from-work`)" in rec) is collected
     assert ml.lint_experiment(tree) == []
+
+
+# ---- the manifest and the record are created exclusively (#2118) -------------------------------
+
+@pytest.mark.parametrize("taken,code", [("manifest", 4), ("record", 3)])
+def test_run_mismatch_keeps_a_file_published_during_its_upload(tree, monkeypatch, capsys, taken, code):
+    """Another run with this record id publishes the manifest or the record while this run uploads,
+    after its check for existing evidence. That file keeps the other run's bytes and the command
+    names it and stops: exit 4 and no record when the manifest was taken, exit 3 with its own
+    manifest left published when the record was. The staged evidence is kept."""
+    sys.path.insert(0, str(REPO / "sim"))
+    import run_mismatch
+
+    stub_klt(monkeypatch)
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN)
+    published = {"manifest": es.manifest_path("x-mismatch", RUN), "record": tree / "records" / f"{RUN}.md"}
+    prior = b"published by another run with the same id\n"
+    publish_during_upload(monkeypatch, published[taken], prior)
+    assert run_mismatch.main(["x-mismatch"]) == code
+    captured = capsys.readouterr()
+    assert f"{published[taken]} exists; evidence is append-only" in captured.err and "record:" not in captured.out
+    assert published[taken].read_bytes() == prior
+    stage = runner.WORK_DIR / ".stage" / "x-mismatch"
+    if taken == "manifest":
+        assert not published["record"].exists()
+    else:
+        assert published["manifest"].read_bytes() == (stage / f"{RUN}.manifest.json").read_bytes()
+    assert (stage / RUN / "evidence.json").is_file()
 
 
 # ---- stored-path corner-coverage lint (#292) --------------------------------------------------

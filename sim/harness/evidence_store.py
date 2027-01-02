@@ -44,6 +44,24 @@ def manifest_citation(bench: str, rid: str, manifest_sha: str) -> str:
     return f"{manifest_rel(bench, rid)} (manifest sha256 `{manifest_sha}`)"
 
 
+def write_new(path: Path, data: bytes | str) -> Path:
+    """Publish `data` at `path` only if nothing is there yet: the one write every evidence file takes.
+
+    The file is created exclusively (`xb` for bytes, `x` for text), so the test for an existing
+    file and its creation are one step: a publisher that lost a race to another run with the
+    same id gets FileExistsError naming the occupied path, and the bytes already there are left
+    as they were. A check made before the upload cannot give that, because the other run may
+    publish while this one uploads. Text is encoded as `Path.write_text` encodes it. Returns `path`.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("xb" if isinstance(data, bytes) else "x") as stream:
+            stream.write(data)
+    except FileExistsError as exc:
+        raise FileExistsError(f"{path} exists; evidence is append-only") from exc
+    return path
+
+
 def preflight() -> None:
     """Fail closed unless a put can plausibly succeed. Stores nothing."""
     broker = os.environ.get(BROKER_ENV, "").strip()
@@ -106,6 +124,10 @@ def store_files(bench: str, rid: str, stage: Path, members: Iterable[str]) -> tu
     published, so no row is for a file this call did not upload. With every input empty klt is
     not called and there is no manifest: nothing is published, the rows are the size-0 ones and
     the digest is None.
+
+    The check for an existing manifest before the put only saves a wasted upload. The manifest is
+    published with `write_new`, so one that another run with the same id published during the put
+    is kept and this run fails closed naming it.
     """
     from . import artifact_manifest as am
 
@@ -135,8 +157,10 @@ def store_files(bench: str, rid: str, stage: Path, members: Iterable[str]) -> tu
             del files[name]
         if files:
             raise StoreUnavailable(f"manifest lacks entries for {list(files)[:3]}")
-        final.parent.mkdir(parents=True, exist_ok=True)
-        final.write_bytes(raw)
+        try:
+            write_new(final, raw)
+        except FileExistsError as exc:
+            raise StoreUnavailable(str(exc)) from exc
         msha = sha256_bytes(raw)
     return sorted(rows, key=lambda r: r["name"]), msha
 
