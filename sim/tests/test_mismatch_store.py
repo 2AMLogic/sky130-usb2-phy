@@ -19,13 +19,18 @@ from conftest import fake_put_files, track_opens
 from harness import (evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
 from harness.integrity import sha256_bytes as sha
-from test_mismatch import DIFF_CAMPAIGN, EXPERIMENTS, PINS, synth_spec, ymeas
+from test_mismatch import (DIFF_CAMPAIGN, EXPERIMENTS, PINNED_LIBRARY, PINS, install_pinned_pdk, synth_spec,
+                           ymeas)
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
+REAL_CHECK_ENV = runner.check_env_with_sections
 SIM = Path(__file__).resolve().parents[1]
 ENV = {"open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"], "lib": mx.NGSPICE_LIB,
        "path": "/pdk/sky130A"}
+# the identity `runner.verified_pdk` makes of ENV: what a run holds its reports to and records
+PDK = {"name": mx.PDK_NAME, "open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"],
+       "lib": mx.NGSPICE_LIB}
 
 
 @pytest.fixture
@@ -145,7 +150,7 @@ def frozen(exp):
 def record(tree, monkeypatch):
     spec, rid, work, campaigns = graded(tree, monkeypatch, synth_spec(), ["tt"], "20261023-120000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree), tree, work, rid, __import__("datetime").datetime.now(), "klt",
-                                  ENV, campaigns, [], True, "", covered=spec["corners"], envelopes=ENVELOPES)
+                                  PDK, campaigns, [], True, "", covered=spec["corners"], envelopes=ENVELOPES)
     return status, rid
 
 
@@ -238,9 +243,10 @@ def campaign_report(kind, job_id, *, lib_sha256=PINS["lib_sha256"], last=None, s
         indent=2).replace("\n", "\r\n").encode()
 
 
-def stub_klt(monkeypatch, *, failed_verb=None):
+def stub_klt(monkeypatch, *, failed_verb=None, lib_sha256=PINS["lib_sha256"]):
     """Every klt verb a run calls, on synthetic output: `sim --batch-set` finishes each request's
-    report under `-o out` and names it in the envelope. Returns the files read by `yield`."""
+    report under `-o out`, its models library digest `lib_sha256`, and names it in the envelope.
+    Returns the files read by `yield`."""
     consumed = {}
 
     def run(cmd, cwd, env=None):
@@ -254,7 +260,7 @@ def stub_klt(monkeypatch, *, failed_verb=None):
                     stem = arg.removesuffix(".request.json")
                     (cwd / "out" / f"{stem}.request").mkdir(parents=True)
                     (cwd / "out" / f"{stem}.request" / "report.json").write_bytes(
-                        campaign_report(stem.rsplit("-", 1)[-1], f"klt-sim-{stem}"))
+                        campaign_report(stem.rsplit("-", 1)[-1], f"klt-sim-{stem}", lib_sha256=lib_sha256))
                     envelope["requests"].append({"request": arg, "report": f"out/{stem}.request/report.json",
                                                  "job_ids": [f"klt-sim-{stem}"]})
             out = json.dumps(envelope)
@@ -660,7 +666,7 @@ def tree4(tmp_path, monkeypatch):
 
 def test_corner_scoped_stored_record_lints_clean_end_to_end(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
-    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", PDK,
                                   campaigns, [], True, "", covered=[spec["corners"][0]], envelopes=ENVELOPES)
     assert status == 0
     assert ml.lint_experiment(tree4) == []
@@ -669,7 +675,7 @@ def test_corner_scoped_stored_record_lints_clean_end_to_end(tree4, monkeypatch):
 def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(),
                                         ["tt", "binding", "fs100v36", "sf40v36"], "20261114-130000-abc1234")
-    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", PDK,
                                   campaigns, [], True, "", covered=spec["corners"], envelopes=ENVELOPES)
     assert status == 0
     assert ml.lint_experiment(tree4) == []  # as minted: full coverage, byte-exact frozen spec
@@ -689,7 +695,7 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
 
 def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
-    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", PDK,
                                   campaigns, [], True, "", covered=[spec["corners"][0]], envelopes=ENVELOPES)
     assert status == 0
     mp = es.manifest_path("x-mismatch", rid)
@@ -719,7 +725,7 @@ def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, 
 def corner_scoped(tree4, monkeypatch):
     """A corner-scoped stored record minted into `tree4` as `(experiment, record path)`; it lints clean."""
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
-    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", PDK,
                                   campaigns, [], True, "", covered=[spec["corners"][0]], envelopes=ENVELOPES)
     assert status == 0
     return tree4, tree4 / "records" / f"{rid}.md"
@@ -1005,7 +1011,7 @@ def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
     klt_stubbed(monkeypatch, None, consumed)
 
     assert mm._grade_and_record(spec, frozen(tree), tree, work, rid, datetime.datetime.now(), "klt",
-                                ENV, campaigns, [], True, "", covered=spec["corners"], envelopes=ENVELOPES) == 0
+                                PDK, campaigns, [], True, "", covered=spec["corners"], envelopes=ENVELOPES) == 0
     assert consumed == staged
     members = stored()
     for name, raw in staged.items():
@@ -1709,3 +1715,85 @@ def test_a_sharded_report_missing_one_host_stops_an_unrecorded_run(tree, monkeyp
     out = capsys.readouterr().out
     assert "BATCH ERROR: " in out and NO_JOB_ID in out
     assert consumed == {} and written(tree) == committed
+
+
+# ---- the submitting host's library is the pinned one, or nothing is staged (#2113) ---------------
+
+EDITED_LIBRARY = PINNED_LIBRARY + b"\n* scratch test comment\n"
+
+
+@pytest.fixture
+def installed(tree, tmp_path, monkeypatch):
+    """`tree` preflighted by the real PDK check in place of the stub: a fake `~/.ciel/sky130A` at
+    the pinned revision holds the synthetic library the tree's matrix pins (`install_pinned_pdk`).
+    Returns the installed model library's path."""
+    monkeypatch.setattr(runner, "check_env_with_sections", REAL_CHECK_ENV)
+    return install_pinned_pdk(tmp_path / "home", tree.parent, monkeypatch)
+
+
+def campaign_run(tree, monkeypatch, collected, record, reports_sha256):
+    """`run_mismatch.py x-mismatch` as `RUN_ID`, recorded or `--no-write`: a submission, or the
+    `--from-work` collection of a finished batch-set. Either way both campaign reports are complete
+    and carry `reports_sha256` as their models library digest. Returns the exit code."""
+    import run_mismatch
+
+    args = ["x-mismatch"] if record else ["x-mismatch", "--no-write"]
+    if collected:
+        finished, _ = batch_set_dir(FINISHED, tree, {kind: campaign_report(kind, f"klt-sim-{STEM[kind]}",
+                                                                           lib_sha256=reports_sha256)
+                                                     for kind in KINDS})
+        args += ["--from-work", str(finished)]
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
+    return run_mismatch.main(args)
+
+
+@pytest.mark.parametrize("record", [False, True], ids=["no-write", "recorded"])
+@pytest.mark.parametrize("collected", [False, True], ids=["submission", "from-work"])
+def test_a_library_with_a_comment_added_is_refused_before_anything_is_staged(installed, tree, monkeypatch, capsys,
+                                                                            collected, record):
+    """The installed library gains one comment line: its revision stamp and every section are the
+    pinned ones, its digest is not. A submission and a `--from-work` collection, recorded or
+    `--no-write`, exit 3 naming the measured digest before a work directory exists: no klt verb
+    runs, and no record, manifest or staged file is written. The batch-set offered for collection
+    carries the edited library's digest in both reports -- the local file and the reports agreeing
+    with each other and not with the pin, which was graded PASS and recorded under that digest."""
+    installed.write_bytes(EDITED_LIBRARY)
+    digest = sha(EDITED_LIBRARY)
+    monkeypatch.setattr(mm, "_run", lambda *a, **k: pytest.fail("a klt verb ran for a library that is not pinned"))
+    before = written(tree)
+    assert campaign_run(tree, monkeypatch, collected, record, digest) == 3
+    assert capsys.readouterr().err == ("error: installed PDK differs from the pin in sim/corners.json "
+                                       f"(open_pdks {PINS['open_pdks_commit']}, lib sha {digest})\n")
+    assert written(tree) == before
+    assert not work_dir(RUN_ID).exists() and not (runner.WORK_DIR / ".stage").exists()
+
+
+@pytest.mark.parametrize("record", [False, True], ids=["no-write", "recorded"])
+@pytest.mark.parametrize("collected", [False, True], ids=["submission", "from-work"])
+@pytest.mark.parametrize("reports", ["pinned", "edited"])
+def test_a_pinned_host_holds_the_reports_to_the_identity_it_records(installed, tree, monkeypatch, capsys,
+                                                                   reports, collected, record):
+    """On the pinned library the preflight's identity -- the matrix's PDK name and library path,
+    the pinned revision, the digest measured from the installed file -- is the one the reports are
+    held to and the one a record carries. Reports of the pinned library pass. Reports of the edited
+    one are still the execution-host finding, naming both digests: a BATCH ERROR exit 2 unrecorded,
+    a FAIL record otherwise, and that record's own identity stays the pinned one."""
+    pinned = sha(PINNED_LIBRARY)
+    executed = pinned if reports == "pinned" else sha(EDITED_LIBRARY)
+    stub_klt(monkeypatch, lib_sha256=executed)
+    status = campaign_run(tree, monkeypatch, collected, record, executed)
+    out = capsys.readouterr().out
+    findings = [f"{STEM[kind]}: models library sha256 {executed} != pinned {pinned}" for kind in KINDS
+                if reports == "edited"]
+    if findings:
+        assert status == (1 if record else 2) and f"BATCH ERROR: {'; '.join(findings)}\n" in out
+    else:
+        assert status == 0 and "BATCH ERROR" not in out and "status PASS; problems: 0\n" in out
+    assert (tree / "records" / f"{RUN_ID}.md").exists() is record
+    if record:
+        recorded = evidence()
+        assert recorded["status"] == ("FAIL" if findings else "PASS") and recorded["problems"] == findings
+        assert recorded["pdk"] == {"name": "sky130A", "open_pdks_commit": PINS["open_pdks_commit"],
+                                   "lib_sha256": pinned, "lib": "libs.tech/ngspice/sky130.lib.spice"}
+        assert [c["exec_pdk"]["models_lib_sha256"] for c in recorded["campaigns"]] == [executed] * 2
+        assert f"model library sha256 `{pinned}`" in (tree / "records" / f"{RUN_ID}.md").read_text()

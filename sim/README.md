@@ -64,9 +64,10 @@ envelope change was made. Corner ids: `<process>_<temp>c_<supply>v`, e.g.
 
 PDK identity pinned in `corners.json`: open_pdks
 `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (from the ciel-installed tree's `SOURCES` file; records made under the previous pin are listed in `sim/pdk-pins.json`),
-model library SHA-256 `17c208a6...e075f64`. The runner refuses to run if the
-submitting host's PDK differs from the pin, and a PASS record must show the
-klt envelope reporting the same library hash and open_pdks version.
+model library SHA-256 `17c208a6...e075f64`. Both runners (`run_corners.py` and
+`run_mismatch.py`) refuse to run (exit 3) if the submitting host's PDK differs from
+the pin, in its open_pdks revision or in its library hash, and a PASS record must
+show the klt envelope reporting the same library hash and open_pdks version.
 
 The preflight behind `--check-env` and both runners (`check_env`) reads the installed
 library once. The section mapping, the name of every `.lib` section the library declares
@@ -74,6 +75,17 @@ library once. The section mapping, the name of every `.lib` section the library 
 the pin and the execution-host checks compare all come from that one read's bytes, so a
 library replaced on disk mid-preflight cannot be checked as one file and recorded as
 another (issue #796).
+
+Both runners make one verified identity of that preflight (`runner.verified_pdk`): the
+matrix's PDK name and library path, the revision the tree was held to and the digest the
+read measured, refused unless that digest is the pinned one. The refusal comes before a
+work directory exists, so nothing is staged, submitted or (for `run_mismatch.py
+--from-work`) collected, with or without `--no-write`. The identity is the record's `pdk`
+field, and the Monte Carlo runner holds every report's executed models to it, so a record
+cannot carry an identity its run was not checked against: a submitter's library and its
+reports agreeing with each other is not enough, because the envelope's
+`models_lib_sha256` is the submitter's own (issue #2113). `--check-env` stays a
+diagnostic: it prints the digest it measured and does not compare it with the pin.
 
 ## Layout
 
@@ -848,9 +860,11 @@ Choices worth knowing:
 
 - `options.stage_model_inputs` is set on every request. The fleet image's PDK stamp can lag the
   submitter's pin (after the #151 re-pin it still reports open_pdks `c6d73a3`), so without staging
-  the image's tree would execute. With staging the executed models are the submitter's (pinned
-  `f6eeac7`) files; `mismatch.pdk_problems` fails a record whose report does not show
-  `models_staged` on every shard, the pinned `provenance.pdk.version` and the pinned library hash.
+  the image's tree would execute. With staging the executed models are the submitter's files, and
+  the runner refuses a submitter whose library is not the pinned (`f6eeac7`) one before it stages
+  anything (`runner.verified_pdk`, the PVT runner's check); `mismatch.pdk_problems` fails a record
+  whose report does not show `models_staged` on every shard, the pinned `provenance.pdk.version`
+  and the pinned library hash.
   The shards are read by `results.batch_hosts`, the lookup the corner runner takes its job id
   from: a shard entry that is not an object counts as a shard that staged nothing, and a report
   must carry a batch job id for every shard, as a corner report must (#2093).

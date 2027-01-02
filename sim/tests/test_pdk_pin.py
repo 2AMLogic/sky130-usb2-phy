@@ -3,6 +3,7 @@
 Fake PDK trees in tmp dirs stand in for the installed ones; nothing needs klt, ngspice or a real PDK.
 """
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -182,6 +183,31 @@ def test_check_env_refusals_name_what_is_wrong_with_the_library(home):
     lib.unlink()
     with pytest.raises(runner.RunError, match="model library missing"):
         runner.check_env(LEGACY)
+
+
+@pytest.mark.parametrize("matrix_id", [mx.LEGACY_ID, mx.RESISTOR_SETS_ID])
+def test_verified_pdk_holds_the_digest_the_preflight_measured_to_the_matrix_pin(home, matrix_id):
+    """The identity both runners record (#2113), from the real preflight of a fake tree. A matrix
+    pinning the installed library's digest is verified as its own PDK name and relative library
+    path, the tree's revision and the measured digest. With one comment added to the library the
+    preflight still reports it -- `--check-env` stays a diagnostic -- and `verified_pdk` refuses
+    it, naming the revision and the digest measured."""
+    committed = mx.load_by_id(matrix_id)
+    lib = fake_tree(home / ".ciel", NEW) / "libs.tech" / "ngspice" / "sky130.lib.spice"
+    write_approved_sections(lib, committed)
+    pinned = hashlib.sha256(lib.read_bytes()).hexdigest()
+    matrix = dataclasses.replace(committed, pdk={**committed.pdk, "lib_sha256": pinned})
+    assert runner.verified_pdk(matrix, runner.check_env(matrix)) == {
+        "name": "sky130A", "open_pdks_commit": NEW, "lib_sha256": pinned,
+        "lib": "libs.tech/ngspice/sky130.lib.spice"}
+    lib.write_bytes(lib.read_bytes() + b"\n* scratch test comment\n")
+    edited = hashlib.sha256(lib.read_bytes()).hexdigest()
+    env = runner.check_env(matrix)
+    assert env["lib_sha256"] == edited != pinned
+    with pytest.raises(runner.RunError) as exc:
+        runner.verified_pdk(matrix, env)
+    assert str(exc.value) == ("installed PDK differs from the pin in sim/corners.json "
+                              f"(open_pdks {NEW}, lib sha {edited})")
 
 
 @pytest.mark.parametrize("raw, want", [
