@@ -544,7 +544,7 @@ def test_mint_record_traces_a_renamed_asbuilt_netlist(mint_tree, pdk_env, monkey
     assert dut["path"] == "layout/impl.v"
     assert dut["simulated_path"] == str(work / "impl.v")
     assert dut["sha256"] == digests["layout/impl.v"].removeprefix("sha256:")
-    assert "layout/impl.v" in dut["why_not_the_extracted_spice_netlist"]
+    assert meta["design"]["netlist"]["path"] == dut["path"]
 
 
 def count_file_hashes(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
