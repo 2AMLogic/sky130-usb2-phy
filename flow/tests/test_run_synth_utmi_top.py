@@ -529,6 +529,19 @@ def test_written_record_supersedes_latest_synthesis_in_its_corner(publication, m
     assert findings.items == []
 
 
+def test_written_record_gives_the_reproduction_result_without_the_flow_explanations(publication, monkeypatch):
+    """How the flow works is explained in flow/README.md, not in each record (#2130)."""
+    install_fake_synthesize(monkeypatch, [])
+    assert rs.main([]) == 0
+    meta, _ = written_record(publication)
+    synth = meta["stages"]["synthesize"]
+    assert synth["reproduction"] == {"runs": 2, "byte_identical": True, "normalisation": "none"}
+    assert "area_by_cell_note" not in synth
+    assert "notes" not in meta["stages"]["gate_level_functional_verification"]
+    page = (publication.records / f"{meta['record_id']}.md").read_text(encoding="utf-8")
+    assert "- Reproduction: 2 runs, byte_identical `true`, normalisation `none`\n" in page
+
+
 def test_a_template_edited_during_run_a_reaches_neither_run_b_nor_the_record(publication, monkeypatch):
     """The reproducibility experiment is two runs of ONE request (`flow/README.md`).
 

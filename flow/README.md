@@ -666,6 +666,10 @@ cocotb, which the shared worker's `klt` does not have, so the default is a
 throwaway `uvx` environment: `PORT_SUITE_KLT` in `flow/utmi_port_suite.py`,
 the one pin both drivers run this suite with (`--fv-klt` overrides).
 
+The two compared runs use one Yosys build. The netlist's header comment
+carries the Yosys version and git sha, but no host path or timestamp, so a
+different Yosys build may give different netlist bytes.
+
 Run one synthesis at a time per checkout. The driver holds
 `flow/build/utmi-top/writer.lock` from before it picks a record ID until the
 record and manifest are written, and a second run is refused (exit 2). This
@@ -702,10 +706,10 @@ held to a different required-field set (`SYNTH_ONLY_REQUIRED_FIELDS` in
   found no path"; it is never a stand-in for "STA did not run", and timing
   verdict fields are refused.
 - `stages.synthesize` carries cell count, flip-flop count, `area_by_cell_um2`
-  (checked to sum to `area_um2`), the netlist path and sha256 (re-hashed
-  against the file), the structural verdict (a critical one, e.g. a
-  combinational loop, must be disclosed in `comb_loop_finding`) and the
-  reproduction result.
+  (each cell's count times its liberty `area`, checked to sum to `area_um2`),
+  the netlist path and sha256 (re-hashed against the file), the structural
+  verdict (a critical one, e.g. a combinational loop, must be disclosed in
+  `comb_loop_finding`) and the reproduction result.
 - When a record supersedes another whose netlist bytes differ
   (`stages.synthesize.netlist.sha256` changes across the `supersedes` edge,
   compared pairwise within the experiment), it must carry
@@ -934,6 +938,9 @@ DEF, six verdicts" above):
 | `sta_clk_144` | `request-sta-clk_144-usb_utmi_top.json` | readout: the 144 MHz domain alone (the #116 template, unchanged in shape). Its `unclocked_registers` is the size of the 30 MHz domain. |
 | `sta_clk_utmi` | `request-sta-clk_utmi-usb_utmi_top.json` | readout: the 30 MHz domain alone. |
 | `sta_cdc` | `request-sta-cdc-usb_utmi_top.json` | **CDC probe.** Both clocks and *no* groups, so OpenSTA times the crossing as if the clocks were synchronous — pessimistic by construction for an asynchronous crossing. Recorded so the crossing is never described as "not looked at"; never gated. |
+
+Excluding the crossing from timing does not check that the synchronizers
+exist: this flow runs no CDC-structure lint.
 
 Only `sta` gates, through the shared `run_flow.evaluate_timing` plus a hold
 gate (`hold_verdict`): a negative WNS, a negative TNS, a

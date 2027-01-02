@@ -440,18 +440,7 @@ def timing_coverage(sta: dict) -> dict:
         "worst_setup_path": sta.get("worst_setup_path"),
         "worst_hold_path": sta.get("worst_hold_path"),
         "worst_paths_by_group": sta.get("worst_paths_by_group"),
-        "cdc": {
-            "mode": "asynchronous",
-            "timed": False,
-            "note": (
-                "clk_144 and clk_utmi are in separate clock_groups, so OpenSTA does not "
-                "time the crossing between them. That is the ratified clocking model "
-                "(decision record 0001, Decision 3: a genuine asynchronous CDC with "
-                "2-flop synchronizers and a Gray-coded FIFO), not a check that the "
-                "synchronizers exist -- no CDC-structure lint ran. The sta_cdc probe "
-                "below times the same paths as if the clocks were synchronous."
-            ),
-        },
+        "cdc": {"mode": "asynchronous", "timed": False},
         "note": TIMING_COVERAGE_NOTE,
     }
 
@@ -600,17 +589,6 @@ def erc_meta(erc: dict) -> dict:
                  "levels": g.get("levels")}
                 for g in violating
             ],
-            "note": (
-                "The envelope's overall `status` is the antenna scope's verdict, a different "
-                "item's subject from the supply read. It is quoted verbatim here and is not "
-                "graded by this record. `pass_partial` is the sky130 antenna table's missing "
-                "poly/met3/met4/met5 limits (antenna:[\"levels\"], missing_antenna_limit). "
-                "`verdicts` is the report's own `antenna_summary.gates`, klt's count per verdict "
-                "over every gate: the report is written with `--omit-antenna-tables`, so its "
-                "`gates[]` keeps only the rows that did not pass and cannot be tallied here. "
-                "`exempt` counts the gates klt excused from the ratio check (a tie cell's gate "
-                "on a supply net); their rows stay in `gates[]`."
-            ),
         },
         "spec": run_flow.rel_to_repo(ERC_SPEC),
         "report": run_flow.rel_to_repo(ERC_REPORT),
@@ -891,26 +869,10 @@ def build_record_meta(
         "layout_of_record": timed.get("layout_of_record"),
         "corner": LAYOUT_OF_RECORD_CORNER,
         "decision_record": LAYOUT_OF_RECORD_DECISION,
-        "note": (
-            "The ONE DEF every committed corner's record times, staged byte for byte "
-            "into this corner's work directory and hashed there. `sha256` is that "
-            "digest, the gating STA envelope's own provenance.input.content_hash, and "
-            "it equals the sha256 of the committed layout/usb_utmi_top.def: the flow "
-            "lint refuses a standing record whose gating STA read any other DEF."
-        ),
     }
     timing["coverage"] = dict(timing.get("coverage") or {})
     timing["coverage"]["corner_eligible"] = eligible
     timing["coverage"]["item_5_eligible"] = bool(item_5_eligible and eligible)
-    timing["coverage"]["item_5_note"] = (
-        "T1 item 5 eligibility needs every committed corner's evidence to be a "
-        "constrained measurement of both clock domains with no unclocked register, "
-        "no unconstrained endpoint and non-negative setup and hold WNS/TNS. "
-        f"This corner {'is' if eligible else 'is not'} eligible; the run "
-        f"{'does' if set(corners_run) == set(corners_cfg.get('committed', [])) else 'does not'} "
-        "cover the whole committed matrix, and item_5_eligible is true only when "
-        "every corner of the run is eligible."
-    )
 
     def readout(stage: str) -> dict:
         env = results.get(stage) or {}
@@ -987,28 +949,12 @@ def build_record_meta(
                 "corner": LAYOUT_OF_RECORD_CORNER,
                 "decision_record": LAYOUT_OF_RECORD_DECISION,
                 "stream": list(LAYOUT_OF_RECORD_PATHS.values()),
-                "timing": (
-                    "Every committed corner's `timing` is klt sta on that one DEF at "
-                    "that corner's liberty deck; `timing.timed_def.sha256` names it."
-                ),
-                "physical_checks": (
-                    "DRC, LVS and ERC of record are the layout-of-record corner's "
-                    "stages. On any other corner, stages.place_and_route, extract, lvs "
-                    "and drc describe that corner's own rebuild: a tool-load exercise "
-                    "whose stream is not committed and which is not a verdict of record."
-                ),
             },
             "netlist": {
                 "path": netlist_path,
                 "sha256": netlist_hash,
                 "synthesis_record": synthesis_record,
                 "synthesis_record_netlist_sha256": synthesis_netlist_sha256,
-                "note": (
-                    "design/netlist/usb_utmi_top.v is the committed stage-1 output "
-                    "flow/run_synth_utmi_top.py pins; this driver never re-synthesizes. "
-                    "It is staged byte for byte into the corner's work directory "
-                    "because openroad's container wrapper mounts only $PWD."
-                ),
             },
         },
         "corner_matrix": {
@@ -1047,23 +993,8 @@ def build_record_meta(
                 "max_capacitance_violation_count": par.get("max_capacitance_violation_count"),
                 "clock_skew_ns": par.get("clock_skew_ns"),
                 "clock_roots": par.get("clock_roots"),
-                "clock_roots_note": (
-                    "The clock roots klt place-and-route built a tree for, with the "
-                    "registers each clocks. request-par-usb_utmi_top.json declares "
-                    "clk_144 and clk_utmi in asynchronous groups, as the gating STA "
-                    "request does, so one root per domain is expected here; a declared "
-                    "domain without one is listed under gate_findings."
-                ),
                 "worst_slack_ns": par.get("worst_slack_ns"),
                 "native_corner_sweep": par.get("corners"),
-                "native_corner_sweep_note": (
-                    "klt place-and-route's own pdk.sweep_corners breakdown: THIS "
-                    "corner's rebuild re-timed against every committed liberty corner, "
-                    "worst setup/hold slack and TNS per corner. A readout of the rebuild, "
-                    "not the verdict: "
-                    "the verdict is `timing`, klt sta on the layout-of-record DEF at "
-                    "this corner's liberty deck (decision record 0017)."
-                ),
                 "def_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("def") or ""),
                 "gds_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("gds") or ""),
                 "as_built_netlist_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("verilog") or ""),
@@ -1117,13 +1048,6 @@ def build_record_meta(
                 "warnings_only_mismatches": warnings_only_mismatches(lvs.get("mismatches", [])),
                 "power_connectivity": power,
                 "supply_to_signal_pairings": supply_to_signal_pairings(lvs),
-                "supply_to_signal_note": (
-                    "net_correspondence rows that pair a layout supply net with a "
-                    "reference SIGNAL net. The stub's reports carry VGND -> TXREADY "
-                    "under an overall match (issues #59/#66/#69, klayout-tools#2136); "
-                    "this list is read mechanically from this corner's lvs-report.json, "
-                    "so an empty list is a measured absence, not an oversight."
-                ),
                 "reference": (
                     "klt place-and-route's own as-built write_verilog netlist for this "
                     "corner (post-CTS, post-resize, post-antenna-repair), converted by "
@@ -1287,10 +1211,6 @@ Worst setup path: `{json.dumps(cov.get('worst_setup_path'))}`
 
 Unconstrained endpoint sample: `{cc.get('unconstrained_endpoint_sample')}`
 
-{cov['cdc']['note']}
-
-{cov['item_5_note']}
-
 {cov['note']}
 
 Measured by: {t['measured_by']}.
@@ -1301,7 +1221,7 @@ Measured by: {t['measured_by']}.
 - Die {par['die_area_um2']} µm², core {par['core_area_um2']} µm², utilization {par['utilization_pct']}%, wirelength {par['wirelength_um']} µm
 - Routing DRC violations (TritonRoute): {par['route_drc_violation_count']}; post-repair antenna violations: {par['antenna_violation_count']}
 - max_transition / max_capacitance violations reported by P&R: {par['max_transition_violation_count']} / {par['max_capacitance_violation_count']}
-- Clock roots: `{json.dumps(par['clock_roots'])}` — {par['clock_roots_note']}
+- Clock roots: `{json.dumps(par['clock_roots'])}`
 - PDN: `{json.dumps({k: (par['power'] or {}).get(k) for k in ('pdn', 'power_net', 'ground_net', 'tapcell_master')})}`
 - DEF: `{par['def_path']}`
 - GDS: `{par['gds_path']}`
