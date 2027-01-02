@@ -6,7 +6,7 @@ one entry per stored object, naming it by sha256. The entry shape mirrors klt's 
 `klt artifact verify` can read; it is re-implemented here because CI must not need klt.
 
 Checks: schema, `artifact:<key>` URIs only (no bucket / endpoint / presigned URL may be written
-to the repo), that every entry of `<bench>-<run-id>.manifest.json` is named `<bench>/<run-id>/<path>`
+to the repo), that every entry of `<bench>-<run-id>.manifest.json` has a unique name `<bench>/<run-id>/<path>`
 for that one run, and that no stored object's bytes are also committed. `<path>` may be nested, as
 a post-layout run's per-corner files are; the run ID is always the second part of the name. "Also
 committed" means a tracked file under a directory named `<run-id>` that has an entry's file name,
@@ -84,14 +84,13 @@ def load_manifest_bytes(raw: bytes, label: str) -> tuple[dict | None, list[str]]
         problems.append(f"{label}: names a storage location or URL (s3://, arn:aws:, http, presigned query)")
     if not data["entries"]:
         problems.append(f"{label}: no entries")
-    seen = set()
+    seen_names: set[str] = set()
     for i, e in enumerate(data["entries"]):
         problems += [f"{label}: entry {i}: {p}" for p in entry_problems(e)]
-        if isinstance(e, dict):
-            key = (e.get("sha256"), e.get("name"))
-            if key in seen:
-                problems.append(f"{label}: entry {i}: duplicate sha256+name")
-            seen.add(key)
+        if isinstance(e, dict) and isinstance(name := e.get("name"), str):
+            if name in seen_names:
+                problems.append(f"{label}: entry {i}: duplicate name {name!r}")
+            seen_names.add(name)
     return data, problems
 
 

@@ -272,13 +272,14 @@ def test_recorded_run_publishes_the_manifest_bytes_it_validated(sandbox, monkeyp
 
 
 def test_manual_campaign_publishes_the_manifest_bytes_it_validated(sandbox, monkeypatch):
-    """A staged directory with a nested and an empty member: the scratch manifest loses the nested
-    entry the moment it has been validated, and the summary cites and tabulates the validated
-    CRLF bytes without reopening the published path for the digest."""
+    """Two nested members share a basename and digest. The scratch manifest loses one entry
+    after validation, and the summary cites and tabulates the validated CRLF bytes without
+    reopening the published path for the digest."""
     crlf_put(monkeypatch)
     staged = (sandbox.parent / "work" / "camp" / RID).resolve()
     (staged / "sub" / "dir").mkdir(parents=True)
     (staged / "sub" / "dir" / "deep.log").write_bytes(b"nested bytes")
+    (staged / "sub" / "deep.log").write_bytes(b"nested bytes")
     (staged / "empty.txt").write_bytes(b"")
     validated = edit_scratch_after_validation(monkeypatch, staged.parent / f"{RID}.manifest.json",
                                               f"smoke-inverter/{RID}/sub/dir/deep.log")
@@ -295,7 +296,8 @@ def test_manual_campaign_publishes_the_manifest_bytes_it_validated(sandbox, monk
     summary = (sandbox / "smoke-inverter/campaigns" / f"{RID}.md").read_text()
     assert cited_digest(summary) == hashlib.sha256(validated[0]).hexdigest()
     assert {n for n, _, _ in lint.STORED_ROW_RE.findall(summary)} == {
-        f"smoke-inverter/{RID}/sub/dir/deep.log", f"smoke-inverter/{RID}/empty.txt"}
+        f"smoke-inverter/{RID}/sub/dir/deep.log", f"smoke-inverter/{RID}/sub/deep.log",
+        f"smoke-inverter/{RID}/empty.txt"}
     assert lint.check_stored_summary(summary, f"campaigns/{RID}.md", sandbox.parent) == []
     assert opens == [published]
 
@@ -373,6 +375,31 @@ def test_an_invalid_scratch_manifest_keeps_its_diagnostic_and_publishes_nothing(
         es.store_files("smoke-inverter", RID, stage, ["a.txt"])
     assert needle in str(ei.value)
     assert not es.manifest_path("smoke-inverter", RID).exists()
+
+
+@pytest.mark.parametrize("other", [b"abc", b"different"], ids=["same-digest", "different-digest"])
+@pytest.mark.parametrize("duplicate_first", [True, False], ids=["duplicate-first", "duplicate-last"])
+def test_store_cli_rejects_a_duplicate_artifact_name(sandbox, monkeypatch, capsys, other, duplicate_first):
+    import run_store_evidence
+
+    staged = sandbox.parent / "work" / RID
+    staged.mkdir(parents=True)
+    (staged / "a.txt").write_bytes(b"abc")
+    name = f"smoke-inverter/{RID}/a.txt"
+
+    def put(paths, prefix, root, manifest):
+        fake_put_files(paths, prefix, root, manifest)
+        data = json.loads(manifest.read_bytes())
+        data["entries"].append(entry(name, other))
+        if duplicate_first:
+            data["entries"].reverse()
+        manifest.write_text(json.dumps(data))
+
+    monkeypatch.setattr(es, "put_files", put)
+    assert run_store_evidence.main(["smoke-inverter", str(staged)]) == 4
+    assert f"entry 1: duplicate name {name!r}" in capsys.readouterr().err
+    assert not es.manifest_path("smoke-inverter", RID).exists()
+    assert not (sandbox / "smoke-inverter/campaigns" / f"{RID}.md").exists()
 
 
 def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbox, monkeypatch, tmp_path):
@@ -626,8 +653,19 @@ def _check_repo(repo: Path) -> list[str]:
 
 
 def test_check_accepts_a_clean_manifest(tmp_path):
-    r = make_repo(tmp_path, [entry("b/run/x.log", b"stored bytes")], {"sim/b/testbench/tb.json": b"{}"})
+    r = make_repo(tmp_path, [entry("b/run/x.log", b"stored bytes"), entry("b/run/X.log", b"stored bytes")],
+                  {"sim/b/testbench/tb.json": b"{}"})
     assert _check_repo(r) == []
+
+
+def test_both_lints_reject_a_duplicate_name_even_when_the_citation_and_table_match(tmp_path):
+    entries = [entry("b/run/x.log", b"first"), entry("b/run/y.log", b"second"), entry("b/run/x.log", b"second")]
+    repo = make_repo(tmp_path, entries)
+    path = repo / es.manifest_rel("b", "run")
+    summary = "\n".join([es.manifest_citation("b", "run", sha256_file(path)), "", *es.stored_table(entries)])
+    problem = f"{path.name}: entry 2: duplicate name 'b/run/x.log'"
+    assert _check_repo(repo) == [problem]
+    assert lint.check_stored_summary(summary, "run", repo) == [f"run: {problem}"]
 
 
 @pytest.mark.parametrize("mutate,needle", [
