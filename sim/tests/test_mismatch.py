@@ -414,15 +414,77 @@ def test_pdk_problems_demand_staged_pinned_models():
     assert any("job id" in p for p in mm.pdk_problems("s", {**good, "job_ids": []}, pdk))
 
 
+def shard(job, staged=True):
+    """One host's entry in a klt report: its job, what it ran on and whether it staged the models."""
+    return {"job_id": job, "instance_type": "c7i", "lifecycle": "spot",
+            "worker_environment": {"pdk": {"models_staged": staged, "stamp_text": "open_pdks old"}}}
+
+
+def sharded_report(*fleet):
+    """A klt report over the pinned PDK whose `environment.remote.fleet` is `fleet`."""
+    return {"environment": {"models_lib_sha256": PINS["lib_sha256"], "remote": {"fleet": list(fleet)}},
+            "provenance": {"pdk": {"version": f"open_pdks {PINS['open_pdks_commit']}"}}}
+
+
 def test_exec_pdk_reads_every_shard_of_a_sharded_report():
-    shard = lambda job, staged: {"job_id": job, "instance_type": "c7i", "lifecycle": "spot",
-                                 "worker_environment": {"pdk": {"models_staged": staged, "stamp_text": "open_pdks old"}}}
-    base = {"environment": {"models_lib_sha256": "h", "remote": {"fleet": [shard("a", True), shard("b", True)]}},
-            "provenance": {"pdk": {"version": "open_pdks x"}}}
+    base = sharded_report(shard("a"), shard("b"))
     ex = mm.exec_pdk(base)
     assert ex["job_ids"] == ["a", "b"] and ex["models_staged"] is True
+    assert mm.pdk_problems("s", ex, PINS) == []
     base["environment"]["remote"]["fleet"][1] = shard("b", False)
     assert mm.exec_pdk(base)["models_staged"] is False
+
+
+JOB_ID_FINDING = "s: the report does not carry a batch job id for every host"
+
+
+def staging_finding(staged):
+    return (f"s: models_staged is {staged!r}; the fleet image's PDK (['open_pdks old']) would have run, "
+            "not the pinned one")
+
+
+@pytest.mark.parametrize("position", range(4))
+def test_a_fleet_entry_that_is_not_an_object_is_a_host_that_staged_nothing(position):
+    """One of four hosts replaced with `null`: the three that are left do not stand in for it.
+    The report shows neither the pinned models on every host nor an id for every host (#2093)."""
+    report = sharded_report(*(shard(job) for job in "abcd"))
+    report["environment"]["remote"]["fleet"][position] = None
+    ex = mm.exec_pdk(report)
+    assert ex["models_staged"] is False and ex["job_ids"] == []
+    assert (ex["worker_image_pdk_stamps"], ex["instance_types"], ex["lifecycles"]) == (["open_pdks old"], ["c7i"], ["spot"])
+    assert mm.pdk_problems("s", ex, PINS) == [staging_finding(False), JOB_ID_FINDING]
+
+
+@pytest.mark.parametrize("position", range(4))
+def test_a_host_without_a_job_id_leaves_the_report_without_job_ids(position):
+    """One of four hosts lost only its `job_id`: every host staged the models, but the other
+    three ids are not the report's job ids, as they are not for a corner report (#1917, #2093)."""
+    report = sharded_report(*(shard(job) for job in "abcd"))
+    del report["environment"]["remote"]["fleet"][position]["job_id"]
+    ex = mm.exec_pdk(report)
+    assert ex["models_staged"] is True and ex["job_ids"] == []
+    assert mm.pdk_problems("s", ex, PINS) == [JOB_ID_FINDING]
+
+
+@pytest.mark.parametrize("remote", [None, "klt-sim-a", {"fleet": []}, {"fleet": [], **shard("a")}],
+                         ids=["no-remote", "not-an-object", "empty-fleet", "empty-fleet-beside-a-job"])
+def test_a_report_that_names_no_host_staged_nothing(remote):
+    """No host is not "every host staged": with nothing to check, `models_staged` is False."""
+    report = sharded_report()
+    report["environment"]["remote"] = remote
+    ex = mm.exec_pdk(report)
+    assert ex["models_staged"] is False and ex["job_ids"] == []
+    assert mm.pdk_problems("s", ex, PINS) == [
+        "s: models_staged is False; the fleet image's PDK ([]) would have run, not the pinned one", JOB_ID_FINDING]
+
+
+def test_exec_pdk_of_a_one_job_report_is_that_job():
+    report = sharded_report()
+    report["environment"]["remote"] = shard("klt-sim-a")
+    assert mm.exec_pdk(report) == {
+        "provenance_pdk_version": f"open_pdks {PINS['open_pdks_commit']}", "models_lib_sha256": PINS["lib_sha256"],
+        "models_staged": True, "worker_image_pdk_stamps": ["open_pdks old"], "job_ids": ["klt-sim-a"],
+        "instance_types": ["c7i"], "lifecycles": ["spot"]}
 
 
 # ---------------------------------------------------------------- lint on a synthetic record

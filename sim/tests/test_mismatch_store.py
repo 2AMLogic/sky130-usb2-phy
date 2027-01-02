@@ -1388,3 +1388,105 @@ def test_a_collected_report_that_cannot_be_read_is_incomplete_and_surfaces_if_se
             mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second])
         assert consumed == {}
     assert failed == [unreadable]
+
+
+# ---- every host of a sharded report is checked (#2093) ------------------------------------------
+
+FLEET_JOBS = [f"klt-sim-nominal-{host}" for host in range(4)]
+
+
+def on_four_hosts(raw, edit):
+    """`raw`, a one-job campaign report, as klt reports the same run sharded over four hosts: the
+    job's entry moves, once per host, under `environment.remote.fleet`, which `edit` then changes
+    in place."""
+    report = json.loads(raw)
+    job = report["environment"]["remote"]
+    fleet = [{**job, "job_id": job_id} for job_id in FLEET_JOBS]
+    edit(fleet)
+    report["environment"]["remote"] = {"fleet": fleet, "max_concurrent_jobs": 2}
+    return json.dumps(report, indent=2).replace("\n", "\r\n").encode()
+
+
+def intact(fleet):
+    pass
+
+
+def host_replaced_with_null(fleet):
+    fleet[3] = None
+
+
+def host_without_job_id(fleet):
+    del fleet[3]["job_id"]
+
+
+NO_JOB_ID = f"{STEM['nominal']}: the report does not carry a batch job id for every host"
+NOT_STAGED = (f"{STEM['nominal']}: models_staged is False; the fleet image's PDK (['open_pdks old']) would "
+              "have run, not the pinned one")
+
+
+def sharded_nominal(tree, edit, collected):
+    """A finished batch-set whose nominal campaign ran on four hosts, `edit` applied to the fleet
+    its report lists. The envelope klt printed is untouched: it names all four jobs. Returns
+    `(directory, envelope, {kind: report bytes})`."""
+    reports = {kind: campaign_report(f"klt-sim-{kind}") for kind in KINDS}
+    reports["nominal"] = on_four_hosts(reports["nominal"], edit)
+    d, _ = batch_set_dir("sharded" if collected else RUN_ID, tree, {**reports, "nominal": campaign_report("unused")})
+    selected(d)["nominal"].write_bytes(reports["nominal"])
+    printed = json.loads((d / "klt-batch-set.json").read_text())
+    for request in printed["requests"]:
+        if Path(request["request"]).name == f"{STEM['nominal']}.request.json":
+            request["job_ids"] = FLEET_JOBS
+    envelope = json.dumps(printed)
+    (d / "klt-batch-set.json").write_text(envelope)
+    return d, envelope, reports
+
+
+@pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
+def test_a_sharded_report_with_every_host_intact_passes(tree, monkeypatch, collected):
+    finished, envelope, reports = sharded_nominal(tree, intact, collected)
+    consumed = {}
+    klt_stubbed(monkeypatch, None if collected else envelope, consumed)
+    assert mm.run("x-mismatch", "klt", None, 4, True, from_work=[finished] if collected else None) == 0
+    assert evidence()["status"] == "PASS" and evidence()["problems"] == []
+    nominal = next(c for c in evidence()["campaigns"] if c["kind"] == "nominal")
+    assert nominal["job_ids"] == FLEET_JOBS == nominal["exec_pdk"]["job_ids"]
+    assert nominal["exec_pdk"]["models_staged"] is True
+    assert_graded_and_stored(consumed, reports)
+
+
+@pytest.mark.parametrize(("edit", "findings"), [(host_replaced_with_null, [NOT_STAGED, NO_JOB_ID]),
+                                                (host_without_job_id, [NO_JOB_ID])],
+                         ids=["host-null", "host-without-job-id"])
+@pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
+def test_a_sharded_report_missing_one_host_is_recorded_as_fail(tree, monkeypatch, collected, edit, findings):
+    """One of a report's four hosts is `null`, or carries no `job_id`, while the batch envelope
+    still names four jobs: the three hosts left do not make the report a PASS. The run FAILs on
+    that report alone, keeps its bytes as the evidence and keeps the envelope's four ids beside
+    the empty list the report supports."""
+    finished, envelope, reports = sharded_nominal(tree, edit, collected)
+    consumed = {}
+    klt_stubbed(monkeypatch, None if collected else envelope, consumed)
+    assert mm.run("x-mismatch", "klt", None, 4, True, from_work=[finished] if collected else None) == 1
+    assert evidence()["status"] == "FAIL" and evidence()["problems"] == findings
+    nominal, control = (next(c for c in evidence()["campaigns"] if c["kind"] == kind) for kind in KINDS)
+    assert nominal["job_ids"] == FLEET_JOBS and nominal["exec_pdk"]["job_ids"] == []
+    assert nominal["exec_pdk"]["models_staged"] is (edit is host_without_job_id)
+    assert control["exec_pdk"]["job_ids"] == ["klt-sim-control"] and control["exec_pdk"]["models_staged"] is True
+    assert_graded_and_stored(consumed, reports)
+    assert "- **Status**: FAIL" in (tree / "records" / f"{RUN_ID}.md").read_text()
+
+
+@pytest.mark.parametrize("edit", [host_replaced_with_null, host_without_job_id],
+                         ids=["host-null", "host-without-job-id"])
+@pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
+def test_a_sharded_report_missing_one_host_stops_an_unrecorded_run(tree, monkeypatch, capsys, collected, edit):
+    """The same two reports under `--no-write`: the run stops at the batch check (exit 2), before
+    anything is graded, and records nothing."""
+    finished, envelope, _ = sharded_nominal(tree, edit, collected)
+    committed = written(tree)
+    consumed = {}
+    klt_stubbed(monkeypatch, None if collected else envelope, consumed)
+    assert mm.run("x-mismatch", "klt", None, 4, False, from_work=[finished] if collected else None) == 2
+    out = capsys.readouterr().out
+    assert "BATCH ERROR: " in out and NO_JOB_ID in out
+    assert consumed == {} and written(tree) == committed

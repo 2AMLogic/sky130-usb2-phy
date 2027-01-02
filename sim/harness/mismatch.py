@@ -25,7 +25,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import HARNESS_VERSION, evidence_store as es, matrix as mx, runner
+from . import HARNESS_VERSION, evidence_store as es, matrix as mx, results as rs, runner
 from .integrity import read_text_bytes, write_text_bytes
 
 SCHEMA = "sky130-usb2-phy.sim.mismatch/1"
@@ -232,25 +232,24 @@ def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
 def exec_pdk(report: dict) -> dict:
     """What a batch report says about the models the fleet actually executed.
 
-    A one-job report carries its job under `environment.remote`; a sharded one (`remote.hosts`
-    > 1) lists one entry per shard under `environment.remote.fleet`. Every shard counts.
+    The hosts are the ones `results.batch_hosts` reads, the lookup the corner runner takes its
+    job id from: the one job under `environment.remote`, or one entry per shard under
+    `environment.remote.fleet` for a sharded run (`remote.hosts` > 1). Every host counts.
+    `models_staged` is true only if there is a host and each one shows it, so an entry that is
+    not an object, or says nothing about its PDK, is a host that did not stage; `job_ids` is
+    empty unless every host carries an id.
     """
     env = report.get("environment") or {}
-    remote = env.get("remote") or {}
-    fleet = remote.get("fleet")
-    shards = [s for s in fleet if isinstance(s, dict)] if isinstance(fleet, list) and fleet else [remote]
-
-    def wpdk(s: dict) -> dict:
-        return (s.get("worker_environment") or {}).get("pdk") or {}
-
+    hosts, job_ids = rs.batch_hosts(report)
+    pdks = [(host.get("worker_environment") or {}).get("pdk") or {} for host in hosts]
     return {
         "provenance_pdk_version": ((report.get("provenance") or {}).get("pdk") or {}).get("version"),
         "models_lib_sha256": env.get("models_lib_sha256"),
-        "models_staged": all(wpdk(s).get("models_staged") is True for s in shards),
-        "worker_image_pdk_stamps": sorted({wpdk(s).get("stamp_text") for s in shards if wpdk(s).get("stamp_text")}),
-        "job_ids": [s["job_id"] for s in shards if s.get("job_id")],
-        "instance_types": sorted({s["instance_type"] for s in shards if s.get("instance_type")}),
-        "lifecycles": sorted({s["lifecycle"] for s in shards if s.get("lifecycle")}),
+        "models_staged": bool(pdks) and all(pdk.get("models_staged") is True for pdk in pdks),
+        "worker_image_pdk_stamps": sorted({pdk["stamp_text"] for pdk in pdks if pdk.get("stamp_text")}),
+        "job_ids": job_ids,
+        "instance_types": sorted({host["instance_type"] for host in hosts if host.get("instance_type")}),
+        "lifecycles": sorted({host["lifecycle"] for host in hosts if host.get("lifecycle")}),
     }
 
 
@@ -266,7 +265,7 @@ def pdk_problems(stem: str, ex: dict, pdk: dict) -> list[str]:
     if ex.get("models_lib_sha256") != pdk["lib_sha256"]:
         out.append(f"{stem}: models library sha256 {ex.get('models_lib_sha256')} != pinned {pdk['lib_sha256']}")
     if not ex.get("job_ids"):
-        out.append(f"{stem}: the report carries no batch job id")
+        out.append(f"{stem}: the report does not carry a batch job id for every host")
     return out
 
 

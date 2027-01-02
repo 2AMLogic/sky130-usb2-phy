@@ -826,6 +826,9 @@ Choices worth knowing:
   the image's tree would execute. With staging the executed models are the submitter's (pinned
   `f6eeac7`) files; `mismatch.pdk_problems` fails a record whose report does not show
   `models_staged` on every shard, the pinned `provenance.pdk.version` and the pinned library hash.
+  The shards are read by `results.batch_hosts`, the lookup the corner runner takes its job id
+  from: a shard entry that is not an object counts as a shard that staged nothing, and a report
+  must carry a batch job id for every shard, as a corner report must (#2093).
 - The 400-sample requests are sharded (`remote.hosts: 4`, `batch.max_concurrent_jobs: 2`) because the
   fleet kills a job at its whole-job ceiling (3600 s) and loses every unit of it.
 - Mismatch reaches the devices used here (g5v0d10v5 MOS and res_xhigh_po_1p41): each yield report's
