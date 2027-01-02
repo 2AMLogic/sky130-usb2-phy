@@ -1586,28 +1586,27 @@ def test_every_committed_experiment_counts_the_samples_its_requests_ask_for(name
         assert status == 2 and len(findings) == 1 and f"BATCH ERROR: {findings[0]}\n" in out
 
 
-@pytest.mark.parametrize("kind", [None, *KINDS], ids=["as-committed", "nominal-sample-removed", "control-sample-removed"])
-def test_the_committed_diff_campaign_is_not_collected_with_a_sample_removed(tmp_path, monkeypatch, capsys, kind):
-    """The replay of #2102 on committed evidence: a scratch copy of the recorded differential
-    campaign's `tt` batch-set, collected with `--corner tt --from-work --no-write`. As committed
-    it is collected and graded; with the last sample deleted from the nominal report (399 of 400)
-    or from the control (49 of 50), the four fleet hosts and everything else intact, the run exits
-    2 naming the count, where it used to grade the report as the whole campaign."""
+DIFF_TT = {k: mm.campaign_stem("diff", "tt", k) for k in KINDS}
+
+
+def replay_committed_diff_tt(tmp_path, monkeypatch, edit):
+    """A scratch copy of the recorded differential campaign's `tt` batch-set, `edit(kind, report)`
+    applied to each of its two reports, collected with `--corner tt --from-work --no-write` under
+    a stubbed klt. Returns `(exit status, the sample sets handed to klt yield, {kind: the samples
+    its request asks for})`."""
     import run_mismatch
 
     source = tmp_path / "finished"
     (source / "out").mkdir(parents=True)
-    stems = {k: mm.campaign_stem("diff", "tt", k) for k in KINDS}
     for name in ("klt-batch-set.json", "klt-stderr.txt",
-                 *(f"{stem}{suffix}" for stem in stems.values() for suffix in (".spice", mm.REQUEST_SUFFIX))):
+                 *(f"{stem}{suffix}" for stem in DIFF_TT.values() for suffix in (".spice", mm.REQUEST_SUFFIX))):
         shutil.copy(DIFF_CAMPAIGN / name, source / name)
     requested = {}
-    for k, stem in stems.items():
+    for k, stem in DIFF_TT.items():
         requested[k] = json.loads((source / f"{stem}{mm.REQUEST_SUFFIX}").read_text())["monte_carlo"]["n"]
         report = json.loads((DIFF_CAMPAIGN / f"{stem}{mm.REPORT_SUFFIX}").read_text())
         assert len(report["corners"]) == requested[k]
-        if k == kind:
-            del report["corners"][-1]
+        edit(k, report)
         staged = source / "out" / f"{stem}.request" / "report.json"
         staged.parent.mkdir()
         staged.write_text(json.dumps(report))
@@ -1628,14 +1627,51 @@ def test_the_committed_diff_campaign_is_not_collected_with_a_sample_removed(tmp_
     monkeypatch.setattr(mm, "_run", klt)
 
     status = run_mismatch.main(["diff-receiver-mismatch", "--corner", "tt", "--from-work", str(source), "--no-write"])
+    return status, graded, requested
+
+
+@pytest.mark.parametrize("kind", [None, *KINDS], ids=["as-committed", "nominal-sample-removed", "control-sample-removed"])
+def test_the_committed_diff_campaign_is_not_collected_with_a_sample_removed(tmp_path, monkeypatch, capsys, kind):
+    """The replay of #2102 on committed evidence: a scratch copy of the recorded differential
+    campaign's `tt` batch-set, collected with `--corner tt --from-work --no-write`. As committed
+    it is collected and graded; with the last sample deleted from the nominal report (399 of 400)
+    or from the control (49 of 50), the four fleet hosts and everything else intact, the run exits
+    2 naming the count, where it used to grade the report as the whole campaign."""
+    def remove_last_sample(k, report):
+        if k == kind:
+            del report["corners"][-1]
+
+    status, graded, requested = replay_committed_diff_tt(tmp_path, monkeypatch, remove_last_sample)
 
     out = capsys.readouterr().out
     if kind is None:
         assert status == 0 and graded == ["diff-tt.samples.json"] and "status PASS; problems: 0" in out
+        assert "BATCH ERROR" not in out
     else:
         assert status == 2 and graded == []
-        assert (f"BATCH ERROR: {stems[kind]}: report has {requested[kind] - 1} Monte Carlo samples, "
+        assert (f"BATCH ERROR: {DIFF_TT[kind]}: report has {requested[kind] - 1} Monte Carlo samples, "
                 f"request asked for {requested[kind]}\n") in out
+
+
+@pytest.mark.parametrize("position", range(4))
+def test_the_committed_diff_campaign_is_not_collected_with_a_host_removed(tmp_path, monkeypatch, capsys, position):
+    """The replay of #2120 on the same committed evidence: one of the nominal report's four fleet
+    hosts deleted whole, every sample and the four job ids in the batch envelope intact. The run
+    exits 2 naming both id lists, where it used to go on to grade the report."""
+    jobs = []
+
+    def remove_host(k, report):
+        if k == "nominal":
+            fleet = report["environment"]["remote"]["fleet"]
+            jobs.extend(host["job_id"] for host in fleet)
+            del fleet[position]
+
+    status, graded, _ = replay_committed_diff_tt(tmp_path, monkeypatch, remove_host)
+
+    left = jobs[:position] + jobs[position + 1:]
+    assert len(jobs) == 4 and status == 2 and graded == []
+    assert (f"BATCH ERROR: {DIFF_TT['nominal']}: the report's hosts carry batch job ids {left!r}, the batch "
+            f"envelope names {jobs!r}\n") in capsys.readouterr().out
 
 
 # ---- every host of a sharded report is checked (#2093) ------------------------------------------
@@ -1742,6 +1778,63 @@ def test_a_sharded_report_missing_one_host_stops_an_unrecorded_run(tree, monkeyp
     assert mm.run("x-mismatch", "klt", None, 4, False, from_work=[finished] if collected else None) == 2
     out = capsys.readouterr().out
     assert "BATCH ERROR: " in out and NO_JOB_ID in out
+    assert consumed == {} and written(tree) == committed
+
+
+# ---- a report's hosts are the jobs the batch envelope names (#2120) ------------------------------
+
+def host_removed(fleet):
+    del fleet[3]
+
+
+HOST_REMOVED = (f"{STEM['nominal']}: the report's hosts carry batch job ids {FLEET_JOBS[:3]!r}, the batch "
+                f"envelope names {FLEET_JOBS!r}")
+
+
+def staged_evidence():
+    """`(directory, {member: bytes})` of the evidence the run staged for the store, less its
+    manifest: what `campaigns/<id>/` holds for a record that commits its evidence."""
+    stage = runner.WORK_DIR / ".stage" / "x-mismatch" / RUN_ID
+    return stage, {p.name: p.read_bytes() for p in stage.iterdir() if p.name != "evidence.json"}
+
+
+@pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
+def test_a_sharded_report_with_a_host_removed_is_recorded_as_fail(tree, monkeypatch, capsys, collected):
+    """One of a report's four hosts is deleted whole while the batch envelope still names four
+    jobs. Every host the report lists staged the models and carries an id, so `exec_pdk` finds
+    nothing: the envelope's fourth job is the finding. The run FAILs on that report alone, keeps
+    its bytes as the evidence and keeps the envelope's four ids beside the three the report
+    supports. The stored record lints clean, and the lint's re-derivation (`derive`), handed the
+    evidence the run staged, arrives at the run's own failing criterion: the two apply one rule."""
+    finished, envelope, reports = sharded_nominal(tree, host_removed, collected)
+    consumed = {}
+    klt_stubbed(monkeypatch, None if collected else envelope, consumed)
+    assert mm.run("x-mismatch", "klt", None, 4, True, from_work=[finished] if collected else None) == 1
+    assert f"BATCH ERROR: {HOST_REMOVED}\n" in capsys.readouterr().out
+    assert evidence()["status"] == "FAIL" and evidence()["problems"] == [HOST_REMOVED]
+    nominal, control = (next(c for c in evidence()["campaigns"] if c["kind"] == kind) for kind in KINDS)
+    assert nominal["job_ids"] == FLEET_JOBS and nominal["exec_pdk"]["job_ids"] == FLEET_JOBS[:3]
+    assert nominal["exec_pdk"]["models_staged"] is True
+    assert control["job_ids"] == ["klt-sim-control"] == control["exec_pdk"]["job_ids"]
+    assert_graded_and_stored(consumed, reports)
+    assert "- **Status**: FAIL" in (tree / "records" / f"{RUN_ID}.md").read_text()
+    assert ml.lint_experiment(tree) == []
+    # the criteria only: the stubbed klt output is not structurally a committed campaign's
+    stage, members = staged_evidence()
+    failing, _ = ml.derive(stage, RUN_ID, evidence(), members)
+    assert failing == [HOST_REMOVED]
+
+
+@pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
+def test_a_sharded_report_with_a_host_removed_stops_an_unrecorded_run(tree, monkeypatch, capsys, collected):
+    """The same report under `--no-write`: the run stops at the batch check (exit 2), before
+    anything is graded, and records nothing."""
+    finished, envelope, _ = sharded_nominal(tree, host_removed, collected)
+    committed = written(tree)
+    consumed = {}
+    klt_stubbed(monkeypatch, None if collected else envelope, consumed)
+    assert mm.run("x-mismatch", "klt", None, 4, False, from_work=[finished] if collected else None) == 2
+    assert f"BATCH ERROR: {HOST_REMOVED}\n" in capsys.readouterr().out
     assert consumed == {} and written(tree) == committed
 
 

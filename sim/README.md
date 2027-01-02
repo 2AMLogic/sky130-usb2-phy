@@ -359,7 +359,8 @@ python3 and git. It fails on:
 - for the Monte Carlo experiments (`testbench/mc.json`, see "diff-receiver-mismatch,
   se-receiver-mismatch" below): a record whose requests are not the batch, mismatch-only,
   staged-pinned-model requests `mc.json` generates, whose control deck is not the nominal deck
-  plus the declared skew, whose reports do not show the pinned models executed on every shard,
+  plus the declared skew, whose reports do not show the pinned models executed on every shard
+  or do not list the batch jobs its `evidence.json` names,
   whose sample sets do not pin the committed reports by hash, or whose `klt yield` reports do
   not re-grade as a PASS (yield claim, sample size, detected negative control, non-zero spread).
 - a stored campaign summary (`campaigns/*.md`, issue #806) with no manifest citation, one
@@ -879,6 +880,13 @@ Choices worth knowing:
   The shards are read by `results.batch_hosts`, the lookup the corner runner takes its job id
   from: a shard entry that is not an object counts as a shard that staged nothing, and a report
   must carry a batch job id for every shard, as a corner report must (#2093).
+  Those checks see only the shards a report lists, so a report's job ids must also be the ones the
+  batch envelope names for its request, in order (`mismatch.job_id_problems`): klt fills the
+  envelope's `job_ids` from the report it collected, and a shard deleted whole from the report is
+  a job only the envelope still names. The runner compares the two before it grades a report (exit
+  2 with `--no-write`, otherwise a `FAIL` record that keeps the report and the envelope's ids), and
+  `mismatch_lint` compares a committed report with the `job_ids` its `evidence.json` kept. A shard
+  klt itself never reported is in neither list, and this cannot see it (#2120).
 - The 400-sample requests are sharded (`remote.hosts: 4`, `batch.max_concurrent_jobs: 2`) because the
   fleet kills a job at its whole-job ceiling (3600 s) and loses every unit of it.
 - Mismatch reaches the devices used here (g5v0d10v5 MOS and res_xhigh_po_1p41): each yield report's

@@ -269,6 +269,23 @@ def pdk_problems(stem: str, ex: dict, pdk: dict) -> list[str]:
     return out
 
 
+def job_id_problems(stem: str, ex: dict, named: list[str] | None) -> list[str]:
+    """Why a report's hosts are not the jobs its batch envelope names (`named`), or [].
+
+    `exec_pdk` can only judge the hosts a report lists: with one entry deleted whole, every host
+    left has staged the models and carries an id. The envelope still names the job. klt fills an
+    envelope entry's `job_ids` from the hosts of the report it collected, then adds any job
+    still outstanding, so the two lists are equal, in order, for a complete report that is the
+    one klt wrote. The runner compares them before it grades a report, and the evidence lint on
+    a committed one, whose `evidence.json` keeps the envelope's list. A report with no id list
+    is `pdk_problems`' finding, not a second one here.
+    """
+    reported = ex.get("job_ids")
+    if not reported or reported == named:
+        return []
+    return [f"{stem}: the report's hosts carry batch job ids {reported!r}, the batch envelope names {named!r}"]
+
+
 def sample_count_problems(stem: str, report: dict, requested: int) -> list[str]:
     """Why a klt report does not hold the samples its request asked for (`monte_carlo.n`), or [].
 
@@ -473,6 +490,7 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
             problems += sample_problems(c["stem"], doc, c["samples"])
             c["exec_pdk"] = exec_pdk(doc)
             problems += pdk_problems(c["stem"], c["exec_pdk"], pdk)
+            problems += job_id_problems(c["stem"], c["exec_pdk"], c["job_ids"])
     if problems:
         print("BATCH ERROR: " + "; ".join(problems))
         if not record:
