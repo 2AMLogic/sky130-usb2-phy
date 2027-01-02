@@ -8,7 +8,10 @@ the original request against the committed leaf GDS. This preserves KLT's
 relative dependency resolution. The runner verifies the source inputs after
 KLT returns before using the captured files for evidence. It checks the schematic
 leg against the reference, grades the extracted leg where the bench supplies an
-evaluator, and stages evidence for sim/run_store_evidence.py.
+evaluator, and stages evidence for sim/run_store_evidence.py. A graded bench's
+rules -- the schematic bench's live testbench, which KLT never reads -- are read
+once with those inputs, before the submission: an edit made while the job runs
+cannot change the limits that run is graded against.
 
     python3 sim/<bench>/run.py --dry-run    # pre-flight, no extraction
     python3 sim/<bench>/run.py              # batch run, equivalence gate, staging
@@ -32,8 +35,8 @@ limits, so a bench's supply-relative or cross-row criteria are evaluated there,
 per corner, on the requested corners' raw extracted measurements as
 `pex_equivalence.extracted_corners` reads them from the delta rows (the one
 traversal behind every graded bench). Around those checks, `grade_corners` is the
-one report assembly behind every graded bench: it loads the bench's schematic
-reference testbench once, consumes that traversal once,
+one report assembly behind every graded bench: it takes the bench's schematic
+reference testbench as loaded before the submission, consumes that traversal once,
 writes each corner's supply and the bench's per-corner details in request order,
 and reduces the verdict over every visited check. A grading FAIL never changes
 the exit code -- only equivalence does -- and `Bench.summarize` adds its lines over
@@ -65,7 +68,8 @@ the klt 0.10.9 release). The per-net outcome -- `reduced`, `scalar` or `legacy`,
 fallback reason -- is read from `extraction.resistance_graph.nets[].network` in the
 envelope, never assumed from the flag.
 
-Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged,
+Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged
+or a graded bench's rules could not be read (nothing is submitted), the inputs
 changed during the run, or klt pex refused or failed (its stdout/stderr kept under
 the stage dir);
 3, the schematic leg is not equivalent; 4, the run's stage or snapshot already exists.
@@ -177,22 +181,28 @@ class Bench:
 
     def load_reference_tb(self) -> dict:
         """Load the live testbench for <schematic bench>/corners/<run>/report.json."""
-        return json.loads((self.reference_report.parents[2] / "testbench/tb.json").read_text())
+        path = self.reference_report.parents[2] / "testbench/tb.json"
+        try:
+            return json.loads(path.read_text())
+        except ValueError as exc:  # An OSError names the file itself.
+            raise ValueError(f"{path}: {exc}") from exc
 
 
-def grade_corners(cfg: Bench, envelope: dict, tb: dict) -> dict:
+def grade_corners(cfg: Bench, envelope: dict, tb: dict, reference_tb: dict) -> dict:
     """The grading.json document of a graded bench, assembled around its own checks.
 
     `cfg.grade_corner(cid, supply, raw, reference_tb)` takes each requested corner
     as `pex_equivalence.extracted_corners` yields it (the one traversal, consumed
-    here) with `cfg.load_reference_tb()` (read once), and returns that corner's
+    here) with the caller's `reference_tb`, and returns that corner's
     entry -- `checks`, its own check rows, and whatever else it records per corner.
     Entries are written in
     request order under `{"supply_v": supply, ...}`, so of a repeated corner id
     the later entry is the displayed one, while `all_pass` is reduced over every
     visited corner's checks and keeps the earlier failure.
+
+    Nothing is read from disk here. `run_bench` loads `cfg.load_reference_tb()`
+    once, before it submits to KLT, so the limits are those in force at launch.
     """
-    reference_tb = cfg.load_reference_tb()
     corners: dict[str, dict] = {}
     all_pass = True
     for cid, supply, raw in pex_equivalence.extracted_corners(envelope, tb):
@@ -355,6 +365,9 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
         return 4
     try:
         tb, deck, includes, staged = stage_inputs(request, stage, repo)
+        # KLT never reads the grading rules, so nothing compares them on its return.
+        # Read them here: an edit during the job must not change this run's limits.
+        reference_tb = None if cfg.grade_corner is None else cfg.load_reference_tb()
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"cannot stage testbench {request}: {exc}", file=sys.stderr)
         return 2
@@ -426,7 +439,7 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     (stage / RUN_OUTPUTS["equivalence"]).write_text(json.dumps(
         {"reference_record": str(cfg.reference_report.relative_to(REPO)), "rel_tol": REL_TOL,
          "equivalent": ok, "rows": rows}, indent=1) + "\n")
-    grading = None if cfg.grade_corner is None else grade_corners(cfg, envelope, tb)
+    grading = None if cfg.grade_corner is None else grade_corners(cfg, envelope, tb, reference_tb)
     if grading is not None:
         if diagnostic_only:
             grading["diagnostic_only"] = True

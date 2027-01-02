@@ -625,9 +625,15 @@ The differential receiver and pull-up supply their own evaluators in `run.py`.
 The receivers and the pull-up's disabled-state checks, which report raw values
 and grade scaled ones, build each such row with `pex_runner.check_row`.
 Each graded leaf hands its per-corner
-evaluator to `Bench` as `grade_corner(cid, supply, raw, reference_tb)`, and the
-runner calls `pex_runner.grade_corners`, the one report assembly in
-`sim/harness/pex_runner.py`: it loads the schematic reference testbench once,
+evaluator to `Bench` as `grade_corner(cid, supply, raw, reference_tb)`. The
+runner reads the schematic reference testbench once, with the run's inputs and
+before it submits to KLT, so a run is graded against the limits in force at its
+launch: an edit to that file while the job runs does not change them. KLT never
+reads that file, so it is not among the inputs compared on return. If it cannot
+be read, the runner exits 2 and submits nothing. A dry run and the driver
+benches do not read it. The runner then passes it to
+`pex_runner.grade_corners`, the one report assembly in
+`sim/harness/pex_runner.py`: it
 reads each requested corner's id, supply and raw extracted measurements through
 `pex_equivalence.extracted_corners`, the one traversal in
 `sim/harness/pex_equivalence.py`, calls the evaluator for each, and writes the
