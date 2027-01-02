@@ -435,3 +435,26 @@ def test_job_id_of_a_sharded_report_joins_every_member_and_needs_all():
 @pytest.mark.parametrize("remote", ["klt-sim-a", {"id": "klt-sim-a"}, {"fleet": []}, None])
 def test_job_id_reads_only_the_field_klt_writes(remote):
     assert rs.job_id({"environment": {"remote": remote}}) is None
+
+
+def test_batch_hosts_keeps_every_position_and_gives_ids_only_when_each_host_has_one():
+    """The one host lookup both record families use: a one-job report is its own host, a sharded
+    one lists its fleet in order. An entry that is not an object stays in place as an empty host,
+    and one host without an id empties the id list rather than shortening it (#2093)."""
+    direct = {"job_id": "klt-sim-a", "instance_type": "c7i"}
+    assert rs.batch_hosts({"environment": {"remote": direct}}) == ([direct], ["klt-sim-a"])
+    a, b, c = ({"job_id": f"klt-sim-{x}", "lifecycle": "spot"} for x in "abc")
+    assert rs.batch_hosts({"environment": {"remote": {"fleet": [a, b, c]}}}) == (
+        [a, b, c], ["klt-sim-a", "klt-sim-b", "klt-sim-c"])
+    assert rs.batch_hosts({"environment": {"remote": {"fleet": [a, None, c]}}}) == ([a, {}, c], [])
+    unnamed = {"lifecycle": "spot"}
+    assert rs.batch_hosts({"environment": {"remote": {"fleet": [a, b, unnamed]}}}) == ([a, b, unnamed], [])
+    assert rs.batch_hosts({"environment": {"remote": {"fleet": ["klt-sim-a", 7]}}}) == ([{}, {}], [])
+
+
+@pytest.mark.parametrize("report", [{}, {"environment": None}, {"environment": {"remote": None}},
+                                    {"environment": {"remote": "klt-sim-a"}},
+                                    {"environment": {"remote": {"fleet": [], "job_id": "klt-sim-a"}}}])
+def test_batch_hosts_of_a_report_that_names_no_host_is_empty(report):
+    assert rs.batch_hosts(report) == ([], [])
+    assert rs.job_id(report) is None

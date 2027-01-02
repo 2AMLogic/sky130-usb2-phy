@@ -240,11 +240,26 @@ def evaluate(report: dict | CornerIndex, expected_points, tb: dict) -> tuple[lis
     return results, problems
 
 
-def job_id(report: dict) -> str | None:
-    """The batch job id from the report envelope, or None. A sharded run joins every host's id."""
+def batch_hosts(report: dict) -> tuple[list[dict], list[str]]:
+    """The batch hosts a report says it ran on, in report order, and their job ids.
+
+    A one-job report carries its job under `environment.remote`; a sharded one (`remote.hosts`
+    > 1) lists one entry per host under `environment.remote.fleet`. The corner records and the
+    Monte Carlo records both read the hosts here, so they agree on which hosts a report names
+    and on whether it carries an id for each. A fleet entry that is not an object keeps its
+    position as an empty one: a caller that checks every host checks that position too. The id
+    list is all or nothing -- one id per host, or empty when any host lacks one. A report with
+    no remote metadata, or an empty fleet, has no host.
+    """
     remote = (report.get("environment") or {}).get("remote")
     if not isinstance(remote, dict):
-        return None
+        return [], []
     jobs = remote["fleet"] if isinstance(remote.get("fleet"), list) else [remote]
-    ids = [str(job["job_id"]) for job in jobs if isinstance(job, dict) and job.get("job_id")]
-    return ",".join(ids) if ids and len(ids) == len(jobs) else None
+    hosts = [job if isinstance(job, dict) else {} for job in jobs]
+    ids = [str(host["job_id"]) for host in hosts if host.get("job_id")]
+    return hosts, ids if len(ids) == len(hosts) else []
+
+
+def job_id(report: dict) -> str | None:
+    """The batch job id from the report envelope, or None. A sharded run joins every host's id."""
+    return ",".join(batch_hosts(report)[1]) or None
