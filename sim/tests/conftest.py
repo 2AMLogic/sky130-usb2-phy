@@ -20,20 +20,27 @@ from harness import evidence_store as _es, matrix as _mx  # noqa: E402
 from harness.integrity import sha256_file  # noqa: E402
 
 
-def fake_put_files(paths, prefix, root, manifest, *, newline=None):
-    """Stand-in for the one `klt artifact put` of a run: writes a valid manifest once, with an entry
-    per path named `<prefix>/<its path under root>`, and touches no network. `newline` is the
-    manifest's line ending as `open` takes it: the host's own by default."""
+def store_entry(name, data):
+    """One manifest entry as klt writes it for `data` stored under `name`; with `name` None the
+    entry has no name at all."""
     import hashlib
 
-    entries = []
-    for path in paths:
-        data = Path(path).read_bytes()
-        sha = hashlib.sha256(data).hexdigest()
-        entries.append({"sha256": sha, "size": len(data), "kind": "evidence",
-                        "producer": {"tool": "klt", "version": "test", "loom.repo": "o/r", "commit": None},
-                        "uri": f"artifact:evidence/o__r/{sha}",
-                        "name": f"{prefix}/{Path(path).relative_to(root).as_posix()}"})
+    sha = hashlib.sha256(data).hexdigest()
+    entry = {"sha256": sha, "size": len(data), "kind": "evidence",
+             "producer": {"tool": "klt", "version": "test", "loom.repo": "o/r", "commit": None},
+             "uri": f"artifact:evidence/o__r/{sha}"}
+    return entry if name is None else {**entry, "name": name}
+
+
+def fake_put_files(paths, prefix, root, manifest, *, newline=None, extra=()):
+    """Stand-in for the one `klt artifact put` of a run: writes a valid manifest once, with an entry
+    per path named `<prefix>/<its path under root>`, and touches no network. `newline` is the
+    manifest's line ending as `open` takes it: the host's own by default. `extra` is
+    `(member, bytes)` pairs klt was never given: each adds a last entry named `<prefix>/<member>`,
+    or one without a name when `member` is None."""
+    entries = [store_entry(f"{prefix}/{Path(path).relative_to(root).as_posix()}", Path(path).read_bytes())
+               for path in paths]
+    entries += [store_entry(member and f"{prefix}/{member}", data) for member, data in extra]
     manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}, indent=2) + "\n", newline=newline)
 
 
