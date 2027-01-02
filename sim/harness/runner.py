@@ -109,6 +109,23 @@ def check_env(matrix: mx.Matrix) -> dict:
     return check_env_with_sections(matrix)[0]
 
 
+def verified_pdk(matrix: mx.Matrix, env: dict) -> dict:
+    """The one PDK identity a run grades against and records, or a refusal of this host's library.
+
+    `env` is the preflight result for `matrix` (`check_env`), which has already held the tree to
+    the pinned open_pdks revision. The digest that same read measured is compared here with the
+    matrix's `lib_sha256`: a library that is not the pinned one is a `RunError`. Both runners call
+    this before they stage or submit anything, and each uses the returned identity for its record's
+    `pdk` field (the Monte Carlo runner for its execution-host check too), so a record cannot
+    carry an identity its run was not checked against. The identity is the matrix's PDK name and
+    relative library path, the verified revision and the measured digest."""
+    if env["lib_sha256"] != matrix.pdk["lib_sha256"]:
+        raise RunError("installed PDK differs from the pin in sim/corners.json "
+                       f"(open_pdks {env['open_pdks_commit']}, lib sha {env['lib_sha256']})")
+    return {"name": matrix.pdk["name"], "open_pdks_commit": env["open_pdks_commit"],
+            "lib_sha256": env["lib_sha256"], "lib": matrix.pdk["lib"]}
+
+
 def _git(*args: str) -> str:
     r = subprocess.run(["git", "-C", str(mx.REPO_ROOT), *args], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else ""
@@ -404,9 +421,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     if record:
         es.preflight()  # fail closed before simulating: recorded bytes go to the artifact store only
     env = check_env(matrix)  # submitting host: fails early if the pin is wrong
-    if env["lib_sha256"] != matrix.pdk["lib_sha256"]:
-        raise RunError("installed PDK differs from the pin in sim/corners.json "
-                       f"(open_pdks {env['open_pdks_commit']}, lib sha {env['lib_sha256']})")
+    pdk = verified_pdk(matrix, env)
 
     request = rs.build_request(tb, matrix, backend=backend, process=subset.get("process"),
                                temperature_c=subset.get("temperature_c"), supply_v=subset.get("supply_v"),
@@ -442,8 +457,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
                 "supply_v": list(matrix.supply_v)},
             "started_utc": now.isoformat(timespec="seconds"), "author": f"{getpass.getuser()} (agent)",
             "git": git_metadata(), "klt_version": tool_version([KLT, "--version"]),
-            "pdk": {"name": matrix.pdk["name"], "open_pdks_commit": env["open_pdks_commit"],
-                    "lib_sha256": env["lib_sha256"], "lib": matrix.pdk["lib"]},
+            "pdk": pdk,
         }
         parts = {"body": body, "request_bytes": request_bytes, "tb_bytes": tb_bytes,
                  "matrix_bytes": matrix_bytes, "claim": tb["claim"], "supersedes": supersedes,

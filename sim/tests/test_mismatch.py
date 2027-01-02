@@ -117,14 +117,14 @@ def test_build_body_normalizes_deck_and_include_newlines(tmp_path):
 
 
 def stage(monkeypatch, sim, work, experiment, only=None, submitted=None):
-    """Stage an unrecorded run of `experiment` under `sim` with the PDK check stubbed, stopping at
-    the batch submission, whose command line is appended to `submitted` if that is given. Returns
-    ({stem: deck bytes}, {stem: request})."""
+    """Stage an unrecorded run of `experiment` under `sim` with the PDK check stubbed to find the
+    pinned library, stopping at the batch submission, whose command line is appended to `submitted`
+    if that is given. Returns ({stem: deck bytes}, {stem: request})."""
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(runner, "WORK_DIR", work)
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RID)
     monkeypatch.setattr(runner, "check_env_with_sections",
-                        lambda matrix: ({"lib": mx.NGSPICE_LIB, "path": "/pdk/sky130A"},
+                        lambda matrix: ({**PINS, "lib": mx.NGSPICE_LIB, "path": "/pdk/sky130A"},
                                         ["tt_mm", "ff_mm", "fs_mm", "sf_mm"]))
 
     def submit(cmd, cwd, env=None):
@@ -1340,32 +1340,45 @@ def test_only_still_cannot_be_recorded_and_does_not_widen_the_corner_scope(monke
 # ---- the model library is read once per run (#796) ---------------------------------------------
 
 TT_MM = b".lib tt_mm\n.include corners/tt.spice\n.endl\n"
+#: The synthetic library a fixture matrix pins (`install_pinned_pdk`): the approved base sections and `tt_mm`.
+PINNED_LIBRARY = approved_library() + TT_MM
+
+
+def install_pinned_pdk(home: Path, sim: Path, monkeypatch) -> Path:
+    """Install `PINNED_LIBRARY` as the fake `home`'s `~/.ciel/sky130A` at the pinned revision, and
+    write `sim/corners.json` as the committed matrix with `lib_sha256` pinning that library, so a
+    run under `sim` preflights the real `check_env` and meets the pin as a host with the pinned PDK
+    does. Returns the installed model library's path."""
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("PDK_ROOT", raising=False)
+    corners = json.loads((SIM / "corners.json").read_text())
+    corners["pdk"]["lib_sha256"] = sha(PINNED_LIBRARY)
+    (sim / "corners.json").write_text(json.dumps(corners, indent=2) + "\n")
+    lib = fake_tree(home / ".ciel", NEW) / "libs.tech" / "ngspice" / "sky130.lib.spice"
+    lib.write_bytes(PINNED_LIBRARY)
+    return lib
 
 
 @pytest.fixture
 def installed_pdk(tmp_path, monkeypatch):
-    """The synthetic experiment under a fake HOME whose `~/.ciel/sky130A` is at the pinned revision,
-    so a run preflights the real `check_env`. Returns the installed model library's path."""
-    home = tmp_path / "home"
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("PDK_ROOT", raising=False)
+    """The synthetic experiment under a fake HOME whose `~/.ciel/sky130A` is at the pinned revision
+    and holds the library the experiment's matrix pins (`install_pinned_pdk`), so a run preflights
+    the real `check_env`. Returns the installed model library's path."""
     sim = tmp_path / "sim"
     exp = sim / "x-mismatch"
     (exp / "testbench").mkdir(parents=True)
     (exp / "testbench/mc.json").write_text(json.dumps(synth_spec()))
     (exp / "testbench/t.spice").write_text("* deck\nXR2 a b L=14 mult=1\n")
-    shutil.copy(SIM / "corners.json", sim / "corners.json")
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(mm.runner, "WORK_DIR", sim / ".work")
     monkeypatch.setattr(mm, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("submitted")))
-    return fake_tree(home / ".ciel", NEW) / "libs.tech" / "ngspice" / "sky130.lib.spice"
+    return install_pinned_pdk(tmp_path / "home", sim, monkeypatch)
 
 
 def test_mismatch_preflight_opens_the_library_once(installed_pdk, monkeypatch):
     """One open of the model library per Monte Carlo run: the base-matrix check and the digest read
     it, and the availability of the mismatch sections (here `tt_mm`, which no base matrix names)
     comes from that same read. This was two opens for the PDK check plus a third for the parse."""
-    installed_pdk.write_bytes(approved_library() + TT_MM)
     opened = track_opens(monkeypatch, {installed_pdk})
     with pytest.raises(RuntimeError, match="submitted"):  # the preflight passed; the stub stops the run
         mm.run("x-mismatch", "klt", None, 4, False)
@@ -1374,10 +1387,10 @@ def test_mismatch_preflight_opens_the_library_once(installed_pdk, monkeypatch):
 
 def test_a_mismatch_section_only_the_replacement_library_declares_is_refused(installed_pdk, monkeypatch):
     """The library on disk lacks `tt_mm`; from its second open on, every read is served a
-    replacement that declares it. The run still refuses the missing section -- availability is
-    judged by the one read the PDK check made -- so no request is built."""
+    replacement that declares it (the pinned library itself). The run still refuses the missing
+    section -- availability is judged by the one read the PDK check made -- so no request is built."""
     installed_pdk.write_bytes(approved_library())
-    opened = track_opens(monkeypatch, {installed_pdk}, approved_library() + TT_MM)
+    opened = track_opens(monkeypatch, {installed_pdk}, PINNED_LIBRARY)
     with pytest.raises(mm.MismatchError, match=r"has no \.lib section\(s\) \['tt_mm'\]"):
         mm.run("x-mismatch", "klt", None, 4, False)
     assert opened == [installed_pdk]
@@ -1387,7 +1400,6 @@ def test_execution_host_check_judges_the_digest_of_the_library_the_preflight_rea
                                                                                  capsys):
     """The `lib_sha256` the execution-host check holds is the preflight read's: a batch report whose
     `models_lib_sha256` is not the digest of the installed library is a BATCH ERROR naming both."""
-    installed_pdk.write_bytes(approved_library() + TT_MM)
     digest = hashlib.sha256(installed_pdk.read_bytes()).hexdigest()
 
     def batch(cmd, cwd, env=None):

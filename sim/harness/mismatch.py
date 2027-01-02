@@ -339,6 +339,10 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
         raise MismatchError(f"{env_info['lib']} has no .lib section(s) {missing}")
     if record and only:
         raise MismatchError("a subset run cannot be recorded; drop --only or pass --no-write")
+    # the PVT runner's check: a library that is not the pinned one is refused before anything is
+    # staged, submitted or collected, and the verified identity is the one the reports are held to
+    # and the record carries
+    pdk = runner.verified_pdk(matrix, env_info)
 
     now = _dt.datetime.now(_dt.timezone.utc)
     rid = runner.allocate_record_id(exp_dir / "records", now)
@@ -468,20 +472,23 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
             # a miscounted or partly simulated report is a finding; the report stays as its evidence
             problems += sample_problems(c["stem"], doc, c["samples"])
             c["exec_pdk"] = exec_pdk(doc)
-            problems += pdk_problems(c["stem"], c["exec_pdk"], {"open_pdks_commit": env_info["open_pdks_commit"],
-                                                                 "lib_sha256": env_info["lib_sha256"]})
+            problems += pdk_problems(c["stem"], c["exec_pdk"], pdk)
     if problems:
         print("BATCH ERROR: " + "; ".join(problems))
         if not record:
             return 2
-    return _grade_and_record(spec, spec_bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
+    return _grade_and_record(spec, spec_bytes, exp_dir, work, rid, now, klt, pdk, campaigns, problems, record,
                              supersedes, covered=covered, envelopes=envelopes,
                              collected_from=[d.name for d in from_work] if from_work else None)
 
 
-def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
+def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, pdk, campaigns, problems, record,
                       supersedes, *, covered: list[dict], envelopes: dict[str, bytes],
                       collected_from: list[str] | None = None) -> int:
+    """Grade each (receiver, covered corner) pair and, for a recorded run, mint its record.
+
+    `pdk` is the verified identity of the run (`runner.verified_pdk`): the one its reports were
+    held to, recorded as the manifest's `pdk` field."""
     yields = []
     files: dict[str, bytes] = {}
     cpath = {(c["receiver"], c["corner"], c["kind"]): c for c in campaigns}
@@ -535,8 +542,6 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         return 0 if status == "PASS" else 1
 
     git = runner.git_metadata()
-    pdk_ident = {"name": mx.PDK_NAME, "open_pdks_commit": env_info["open_pdks_commit"],
-                 "lib_sha256": env_info["lib_sha256"], "lib": mx.NGSPICE_LIB}
     cdir = exp_dir / "campaigns" / rid
     rec = exp_dir / "records" / f"{rid}.md"
     if cdir.exists() or rec.exists() or es.manifest_path(exp_dir.name, rid).exists():
@@ -559,7 +564,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         "schema": EVIDENCE_SCHEMA, "record_id": rid, "experiment": exp_dir.name, "status": status,
         "problems": problems, "backend": "batch", "harness_version": HARNESS_VERSION,
         "started_utc": now.isoformat(timespec="seconds"), "author": f"{getpass.getuser()} (agent)",
-        "git": git, "klt_version": runner.tool_version([klt, "--version"]), "pdk": pdk_ident,
+        "git": git, "klt_version": runner.tool_version([klt, "--version"]), "pdk": pdk,
         "collected_from_batch_set": collected_from,
         "monte_carlo": spec["monte_carlo"], "yield": spec["yield"],
         # the corners this record covers (a subset of the frozen mc.json's when the run was

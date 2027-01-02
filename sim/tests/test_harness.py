@@ -170,6 +170,44 @@ def test_batch_success_writes_a_record_the_lint_accepts(sandbox, monkeypatch, tm
     assert "- **Status**: PASS" in rec and "klt-sim-test" in rec
 
 
+# ---- one verified PDK identity: refused before staging, recorded as checked (#2113) --------------
+
+PROBE = ["--backend", "local", "--no-write", "--corner", "tt", "--temp", "27", "--supply", "3.3"]
+
+
+@pytest.mark.parametrize("argv", [[], ["--no-write"], PROBE], ids=["recorded", "no-write", "local-probe"])
+def test_a_library_that_is_not_the_pinned_one_is_refused_before_anything_is_staged(sandbox, monkeypatch, tmp_path,
+                                                                                  capsys, argv):
+    """The preflight finds the pinned revision and a library whose digest is not the matrix's. The
+    full grid, recorded or not, and a single-corner local probe each exit 3 naming the measured
+    digest: no work directory, no klt call, no record."""
+    measured = "0" * 64
+    monkeypatch.setattr(runner, "check_env", lambda m: {
+        "open_pdks_commit": m.pdk["open_pdks_commit"], "lib_sha256": measured})
+    calls = stub_klt(monkeypatch, tmp_path)
+    assert run_corners.main(["smoke-inverter", *argv]) == 3
+    assert capsys.readouterr().err == ("error: installed PDK differs from the pin in sim/corners.json "
+                                       f"(open_pdks {MATRIX.pdk['open_pdks_commit']}, lib sha {measured})\n")
+    assert calls == [] and not runner.WORK_DIR.exists()
+    assert not (sandbox / "smoke-inverter/records").exists()
+
+
+def test_a_record_carries_the_identity_its_preflight_was_verified_as(sandbox, monkeypatch, tmp_path):
+    """The `pdk` field of a record is what `verified_pdk` returned for the run's preflight, and the
+    run asks for it once: the matrix's PDK name and library path, the revision and the digest the
+    preflight reported."""
+    stub_klt(monkeypatch, tmp_path)
+    verified = track_calls(monkeypatch, runner, "verified_pdk")
+    assert runner.run("smoke-inverter", "batch", True, {}) == 0
+    (matrix, env), = verified
+    assert matrix == MATRIX and env == runner.check_env(MATRIX)
+    rid = next((sandbox / "smoke-inverter/records").glob("*.md")).stem
+    evidence = json.loads((tmp_path / "work/.stage/smoke-inverter" / rid / "evidence.json").read_bytes())
+    assert evidence["pdk"] == runner.verified_pdk(MATRIX, env) == {
+        "name": "sky130A", "open_pdks_commit": MATRIX.pdk["open_pdks_commit"],
+        "lib_sha256": MATRIX.pdk["lib_sha256"], "lib": "libs.tech/ngspice/sky130.lib.spice"}
+
+
 def test_inputs_replaced_after_loading_are_frozen_as_loaded(sandbox, monkeypatch, tmp_path):
     """Both live files are replaced once the run has loaded its configuration. The request and
     the PASS verdict still come from the loaded testbench and matrix, and the record freezes
