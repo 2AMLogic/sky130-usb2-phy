@@ -487,6 +487,48 @@ def test_exec_pdk_of_a_one_job_report_is_that_job():
         "instance_types": ["c7i"], "lifecycles": ["spot"]}
 
 
+# ---------------------------------------------------------------- job ids beside the envelope (#2120)
+
+def differing_jobs(reported, named):
+    return f"s: the report's hosts carry batch job ids {reported!r}, the batch envelope names {named!r}"
+
+
+@pytest.mark.parametrize("position", range(4))
+def test_a_host_deleted_from_a_report_shows_only_beside_the_envelopes_job_ids(position):
+    """One of four hosts deleted whole: the three left staged the models and each carries an id,
+    so nothing the report says about itself is wrong. Only the four jobs the batch envelope
+    names show that one is missing."""
+    report = sharded_report(*(shard(job) for job in "abcd"))
+    del report["environment"]["remote"]["fleet"][position]
+    ex = mm.exec_pdk(report)
+    left = [job for job in "abcd" if job != "abcd"[position]]
+    assert ex["models_staged"] is True and ex["job_ids"] == left
+    assert mm.pdk_problems("s", ex, PINS) == []
+    assert mm.job_id_problems("s", ex, left) == []
+    assert mm.job_id_problems("s", ex, list("abcd")) == [differing_jobs(left, list("abcd"))]
+
+
+@pytest.mark.parametrize("named", [["a"], ["a", "b", "c"], ["b", "a"], ["a", "x"], [], None],
+                         ids=["a-job-fewer", "a-job-more", "another-order", "another-job", "no-job", "no-list"])
+def test_a_reports_job_ids_are_the_envelopes_in_order_or_a_finding(named):
+    ex = mm.exec_pdk(sharded_report(shard("a"), shard("b")))
+    assert mm.job_id_problems("s", ex, ["a", "b"]) == []
+    assert mm.job_id_problems("s", ex, named) == [differing_jobs(["a", "b"], named)]
+
+
+@pytest.mark.parametrize("edit", [lambda fleet: fleet.__setitem__(3, None), lambda fleet: fleet[3].pop("job_id"),
+                                  lambda fleet: fleet.clear()],
+                         ids=["host-null", "host-without-job-id", "no-host"])
+def test_a_report_without_a_job_id_list_is_one_finding_not_two(edit):
+    """`pdk_problems` already reports a report that carries no id for every host (#2093); the
+    comparison with the envelope does not say it again."""
+    report = sharded_report(*(shard(job) for job in "abcd"))
+    edit(report["environment"]["remote"]["fleet"])
+    ex = mm.exec_pdk(report)
+    assert ex["job_ids"] == [] and JOB_ID_FINDING in mm.pdk_problems("s", ex, PINS)
+    assert mm.job_id_problems("s", ex, list("abcd")) == []
+
+
 # ---------------------------------------------------------------- sample count (#2102)
 
 
@@ -814,6 +856,63 @@ def test_the_lint_counts_samples_through_the_runners_rule(tmp_path, monkeypatch)
     monkeypatch.setattr(mm, "sample_count_problems", spy)
     assert lint(exp) == [f"{RID}: r-tt-{kind}: counted" for kind in ("nominal", "control")]
     assert calls == [("r-tt-nominal", 400, 400), ("r-tt-control", 50, 50)]
+
+
+FLEET = [f"klt-sim-nominal-{host}" for host in range(4)]
+
+
+def sharded_record(tmp_path, removed=None, status="PASS", problems=()):
+    """`build_tree`'s record with its nominal campaign run on four hosts, as klt reports a sharded
+    run, and `evidence.json` keeping the four job ids the batch envelope named. `removed` is the
+    position of a host deleted whole from the report; the file hashes, the sample set's pin and
+    `evidence.json`'s `exec_pdk` all describe the report as it then stands. The record states
+    `status` and `problems`."""
+    stem = mm.campaign_stem("r", "tt", "nominal")
+    report = {}
+
+    def tw(spec, files, samples, yld):
+        report.update(json.loads(files[f"{stem}.report.json"]))
+        fleet = [{**report["environment"]["remote"], "job_id": job} for job in FLEET]
+        if removed is not None:
+            del fleet[removed]
+        report["environment"]["remote"] = {"fleet": fleet, "max_concurrent_jobs": 2}
+        files[f"{stem}.report.json"] = json.dumps(report).encode()
+        samples["derivation"]["nominal"]["content_hash"] = f"sha256:{sha(files[f'{stem}.report.json'])}"
+
+    exp = build_tree(tmp_path, tw)
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    next(c for c in m["campaigns"] if c["stem"] == stem).update(job_ids=FLEET, exec_pdk=mm.exec_pdk(report))
+    m.update(status=status, problems=list(problems))
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    write_tree(exp, cdir, files, m)
+    return exp
+
+
+def host_missing(removed):
+    """The finding on the nominal campaign when the host at `removed` is not in its report."""
+    left = [job for job in FLEET if job != FLEET[removed]]
+    return f"r-tt-nominal: the report's hosts carry batch job ids {left!r}, the batch envelope names {FLEET!r}"
+
+
+def test_a_sharded_record_whose_report_lists_every_job_evidence_json_names_passes(tmp_path):
+    assert lint(sharded_record(tmp_path)) == []
+
+
+@pytest.mark.parametrize("removed", range(4))
+def test_a_pass_record_whose_report_lacks_a_host_evidence_json_names_is_rejected(tmp_path, removed):
+    """The report is otherwise a PASS: its three hosts staged the pinned models and carry ids, and
+    `evidence.json` agrees with it. The fourth job `evidence.json` names is what fails it (#2120)."""
+    assert lint(sharded_record(tmp_path, removed)) == [
+        f"{RID}: a PASS record has a failing criterion: {host_missing(removed)}",
+        f"{RID}: evidence.json problems disagree with the re-derived list"]
+
+
+@pytest.mark.parametrize("removed", range(4))
+def test_a_fail_record_for_a_report_that_lacks_a_host_passes_the_lint(tmp_path, removed):
+    """The record the runner writes for such a report: a failing criterion the lint re-derives,
+    not a structural problem, which a FAIL record would be rejected for as well."""
+    assert lint(sharded_record(tmp_path, removed, "FAIL", [host_missing(removed)])) == []
 
 
 def test_fail_record_must_state_its_problems(tmp_path):

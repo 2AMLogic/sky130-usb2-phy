@@ -376,6 +376,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if c.get("exec_pdk") != ex:
             bad.append(f"{rid}: {stem}: evidence.json exec_pdk differs from the report")
         failing += mm.pdk_problems(stem, ex, m["pdk"])
+        failing += mm.job_id_problems(stem, ex, c.get("job_ids"))
     for (r, cn, k), body in bodies.items():
         if k != "control":
             continue
