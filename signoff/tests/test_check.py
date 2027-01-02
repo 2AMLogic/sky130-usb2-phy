@@ -185,6 +185,12 @@ def staged_tree(tmp_path_factory) -> Path:
     return root
 
 
+@pytest.fixture(scope="module")
+def staged_report(staged_tree) -> dict:
+    """Read only. Grade each modified copy separately."""
+    return grade(staged_tree)
+
+
 @pytest.fixture()
 def tree(staged_tree, tmp_path, monkeypatch):
     """Give each test its own writable copy and a fresh checker."""
@@ -633,13 +639,7 @@ def test_grader_renders_stale_when_the_bound_inventory_moves(tree, item):
     check, root = tree
     inventory = root / check.ANCHORED[item][0]
     inventory.write_text(inventory.read_text() + " ")
-    proc = subprocess.run(
-        ["klt", "signoff", "--manifest", "signoff/block-manifest.json", "--format", "json"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-    )
-    report = json.loads(proc.stdout)
+    report = grade(root)
     rows = [i for i in report["items"] if i["tier"] == "T1" and i["id"] == int(item)]
     assert rows and all(r["reason"] == "stale_evidence" for r in rows)
 
@@ -1429,28 +1429,22 @@ def test_regen_repins_a_store_citation_from_the_store_manifest(tree):
 
 
 @needs_pinned_klt
-def test_grader_resolves_the_committed_store_pinned_citations_offline(tree):
+def test_grader_resolves_the_committed_store_pinned_citations_offline(staged_report, staged_tree):
     """The committed manifest's ten store-pinned citations grade with the
     samples bytes absent and no broker: every pin verifies, rows 6-06 and
     6-14 leave uncovered_rows, and no citation is refused for its shape
     (stale / unverifiable / invalid). What each report says -- pass or
     fail -- is the report's own; this asserts the shape, not the verdict."""
-    check, root = tree
-    proc = subprocess.run(
-        ["klt", "signoff", "--manifest", "signoff/block-manifest.json", "--format", "json"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-    )
+    check = _load_check()
     row = next(
-        i for i in json.loads(proc.stdout)["items"]
+        i for i in staged_report["items"]
         if i["tier"] == "T1" and i["id"] == 6 and i["partition"] == "analog"
     )
     detail = row["detail"]
     assert detail["uncovered_rows"] == []
     assert detail["content_hash_pin"] == "verified"
     graded = {c["citation"]: c for c in row["citations_graded"]}
-    pinned = [c for c in _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY] if c.get("artifact_manifest")]
+    pinned = [c for c in _manifest(staged_tree)["evidence"][check.ITEM6_ANALOG_KEY] if c.get("artifact_manifest")]
     assert len(pinned) == 10 and len(graded) == 16
     for cite in pinned:
         got = graded[cite["file"]]
@@ -2087,32 +2081,26 @@ def test_an_unreadable_rows_file_fails_the_analog_gate(tree, item, capsys):
 
 
 @needs_pinned_klt
-def test_grader_grades_the_committed_item5_citations_offline(tree):
+def test_grader_grades_the_committed_item5_citations_offline(staged_report, staged_tree):
     """The committed manifest's seven item-5 citations grade from the tree
     alone, with no broker: every citation met, no row failed or uncovered,
     and no citation refused as stale -- which a file-hash pin would be."""
-    check, root = tree
-    proc = subprocess.run(
-        ["klt", "signoff", "--manifest", "signoff/block-manifest.json", "--format", "json"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-    )
+    check = _load_check()
     row = next(
-        i for i in json.loads(proc.stdout)["items"]
+        i for i in staged_report["items"]
         if i["tier"] == "T1" and i["id"] == 5 and i["partition"] == "analog"
     )
     detail = row["detail"]
     assert detail["failed_rows"] == []
     assert detail["uncovered_rows"] == []
     graded = {c["citation"]: c for c in row["citations_graded"]}
-    cites = _item5_cites(root)
+    cites = _item5_cites(staged_tree)
     assert len(graded) == len(cites) == 7
     for cite in cites:
         got = graded[cite["file"]]
         assert got["status"] == "met" and got["reason"] is None, got
         assert got["content_hash"] == cite["content_hash"]
-        assert got["content_hash"] != check.sha256_file(root / cite["file"])
+        assert got["content_hash"] != check.sha256_file(staged_tree / cite["file"])
 
 SCAN_WORDS = ("sigma", "σ", "yield", "cpk", "offset", "mismatch", "matching", "accuracy", "monte carlo", "std dev")
 
@@ -2136,13 +2124,8 @@ def test_grader_refuses_a_scan_word_in_a_statement_class(tree):
     manifest = _manifest(root)
     check.refresh_item6(manifest)
     check.save_manifest(manifest)
-    proc = subprocess.run(
-        ["klt", "signoff", "--manifest", "signoff/block-manifest.json", "--format", "json"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-    )
-    row = [i for i in json.loads(proc.stdout)["items"] if i["id"] == 6 and i["partition"] == "digital"][0]
+    report = grade(root)
+    row = [i for i in report["items"] if i["id"] == 6 and i["partition"] == "digital"][0]
     assert row["status"] != "not_applicable"
 
 
@@ -2818,13 +2801,11 @@ def test_item2_digital_ignores_synthesis_only_records_for_the_stream_binding(tre
 
 
 @needs_pinned_klt
-def test_grader_grades_the_item2_digital_attestation_met(tree):
+def test_grader_grades_the_item2_digital_attestation_met(staged_report):
     """The shape CI depends on: the pinned grader re-hashes the bound set,
     grades the regeneration claim and renders the digital row met with the
     claim echoed; the analog row keeps its own inventory citation."""
-    check, root = tree
-    report = grade(root)
-    rows = {i["partition"]: i for i in report["items"] if i["tier"] == "T1" and i["id"] == 2}
+    rows = {i["partition"]: i for i in staged_report["items"] if i["tier"] == "T1" and i["id"] == 2}
     assert rows["digital"]["status"] == "met", rows["digital"]
     binding = rows["digital"]["citation"]["artifact_binding"]
     assert binding["input_verified"] is True
@@ -3799,10 +3780,8 @@ def test_item11_analog_driver_control_gf180mcu_deck_earns_no_credit(tree, capsys
 
 
 @needs_pinned_klt
-def test_grader_grades_the_digital_rows_met_and_leaves_item5_and_unresolved_analog_alone(tree):
-    _check, root = tree
-    report = grade(root)
-    rows = {(i["id"], i["partition"]): i for i in report["items"] if i["tier"] == "T1"}
+def test_grader_grades_the_digital_rows_met_and_leaves_item5_and_unresolved_analog_alone(staged_report):
+    rows = {(i["id"], i["partition"]): i for i in staged_report["items"] if i["tier"] == "T1"}
     for item in (3, 4, 11):
         assert rows[(item, "digital")]["status"] == "met", rows[(item, "digital")]
     assert rows[(7, "digital")]["status"] == "met", rows[(7, "digital")]
@@ -3817,7 +3796,7 @@ def test_grader_grades_the_digital_rows_met_and_leaves_item5_and_unresolved_anal
     assert rows[(5, "analog")]["status"] == "unmet"
     assert rows[(6, "analog")]["status"] == "unmet"
     assert rows[(7, "analog")]["status"] == "unmet"
-    assert report["tier"] is None
+    assert staged_report["tier"] is None
 
 
 @needs_pinned_klt
@@ -5119,13 +5098,12 @@ def test_standalone_item1_and_native_checks_each_observe_the_netlist_themselves(
 
 
 @needs_pinned_klt
-def test_grader_grades_item7_digital_met_and_refuses_an_unannotated_run(tree):
+def test_grader_grades_item7_digital_met_and_refuses_an_unannotated_run(tree, staged_report):
     """The shape CI depends on: the pinned grader reads the cited report and
     renders the digital row met on environment.sdf.annotated; the same report
     with the annotation removed is the pre-layout run, not_post_layout."""
     check, root = tree
-    report = grade(root)
-    row = next(i for i in report["items"] if i["tier"] == "T1" and i["id"] == 7 and i["partition"] == "digital")
+    row = next(i for i in staged_report["items"] if i["tier"] == "T1" and i["id"] == 7 and i["partition"] == "digital")
     assert row["status"] == "met", row
     citation = row["citation"]
     assert citation["kind"] == "functional-verification" and citation["check_status"] == "pass"
