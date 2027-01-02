@@ -17,7 +17,7 @@ import pytest
 
 import make_se_receiver_tb as gen
 from conftest import meas, render, render_manifest, synthetic_report, track_opens
-from harness import matrix as mx, mismatch as mm, pex_runner, results as rs
+from harness import matrix as mx, mismatch as mm, pex_runner, results as rs, runner
 
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
@@ -27,6 +27,16 @@ LINES = {"dp": ("DP", "RXDP"), "dm": ("DM", "RXDM")}
 
 def tb_of(lbl):
     return json.loads((SIM / f"se-receiver-{lbl}-thresholds/testbench/tb.json").read_text())
+
+
+def xrx_lines(text):
+    """The DUT instance cards of a single-ended deck."""
+    return [line for line in text.splitlines() if line.startswith("xrx ")]
+
+
+def subckt_headers(text):
+    """The tokens of each subcircuit declaration in a deck assembled with its includes."""
+    return [line.split() for line in text.splitlines() if line.startswith(".subckt ")]
 
 
 def good_values(vdd):
@@ -117,8 +127,8 @@ def test_design_netlist_uses_only_sky130_devices_and_documented_pins(lbl):
     assert "gf180" not in net.lower() and "ppolyf" not in net and "03v3" not in net
     devs = [x for x in re.findall(r"^C \{(\S+)\.sym\}", sch, re.M) if not x.startswith("devices/")]
     assert devs and all(x.startswith("sky130_fd_pr/") for x in devs), devs
-    deck = (SIM / f"se-receiver-{lbl}-thresholds/testbench/se_rx_{lbl}_tb.spice").read_text()
-    assert f"xrx vddr 0 in {out.lower()} {cell}" in deck
+    # the pin map every deck is wired from is keyed in the export's pin order
+    assert list(gen.params(lbl)["nets"]) == gen.declared_pins(REPO / f"design/netlist/{cell}.spice", cell)
 
 
 def test_record_discloses_method_and_no_monte_carlo():
@@ -182,11 +192,20 @@ def test_variant_grid_rejects_bad_receivers(lbl, tamper, needle):
 # ---- generated testbench inputs (#288)
 
 @pytest.mark.parametrize("lbl", LINES)
-def test_threshold_decks_cross_reference_the_sibling(lbl):
-    deck = (SIM / f"se-receiver-{lbl}-thresholds/testbench/se_rx_{lbl}_tb.spice").read_text()
+def test_threshold_run_wires_its_own_receiver_and_names_the_sibling(lbl):
+    """What `run_corners.py` simulates and freezes: the deck and include `tb.json` names,
+    assembled as the runner does. It carries one DUT instance, in the documented node order,
+    on the one subcircuit it declares, and its header points at the other line's experiment."""
+    pin, out = LINES[lbl]
+    cell = f"se_receiver_{lbl}"
+    tb = tb_of(lbl)
+    body = runner.snapshot_body(SIM / f"se-receiver-{lbl}-thresholds/testbench",
+                                tb["netlist"], tb.get("include", [])).decode()
+    assert xrx_lines(body) == [f"xrx vddr 0 in {out.lower()} {cell}"]
+    assert subckt_headers(body) == [[".subckt", cell, "VDD", "VSS", pin, out]]
     other = "dm" if lbl == "dp" else "dp"
-    assert f"sim/se-receiver-{other}-thresholds/" in deck
-    assert f"sim/se-receiver-{lbl}-thresholds/" not in deck
+    assert f"sim/se-receiver-{other}-thresholds/" in body
+    assert f"sim/se-receiver-{lbl}-thresholds/" not in body
 
 
 PEX_BENCHES = ("se-receiver-dp-pex", "se-receiver-dm-pex", "diff-receiver-pex")
@@ -1153,41 +1172,26 @@ def test_legacy_45_report_is_not_a_225_variant_record(lbl):
     assert any("missing from report" in p for p in probs)
 
 
-# ---- one pin map wires every single-ended deck (#1956)
-
-SE_DECKS = (
-    "se-receiver-{lbl}-thresholds/testbench/se_rx_{lbl}_tb.spice",
-    "se-receiver-mismatch/testbench/se_rx_{lbl}_mc_tb.spice",
-    "se-receiver-{lbl}-pex/testbench/se_rx_{lbl}_pex_tb.spice",
-)
-
-
-def xrx_lines(text):
-    """The DUT instance cards of a single-ended deck."""
-    return [line for line in text.splitlines() if line.startswith("xrx ")]
+# ---- one pin map wires every single-ended deck (#1956), checked on the circuit each runner
+# assembles from its own request (#2081): the threshold run above, Monte Carlo and PEX below
 
 
 @pytest.mark.parametrize("lbl", LINES)
-def test_one_pin_map_wires_every_deck_in_both_netlists_orders(lbl):
-    """The map is keyed in the design export's pin order and the shim declares its sorted
-    keys; the threshold, Monte Carlo and PEX decks each carry the instance it renders."""
+def test_monte_carlo_campaigns_wire_their_own_receiver_from_the_pin_map(lbl):
+    """What `run_mismatch.py` submits for a receiver: the deck and include its `mc.json` entry
+    names, assembled as the runner does, the control from the nominal deck's one read. Each
+    body carries one DUT instance, the pin map with only the output node moved, on the one
+    subcircuit it declares, whose pins are the map's keys in order."""
     p = gen.params(lbl)
-    nets = p["nets"]
-    cell = p["cell"]
-    export = REPO / f"design/netlist/{cell}.spice"
-    shim = pex_deck_path(SIM, lbl).with_name(f"{cell}_pex_dut.spice")
-    assert list(nets) == gen.declared_pins(export, cell)
-    assert sorted(nets) == gen.declared_pins(shim, cell)
-
-    schematic_order = f"xrx {' '.join(nets.values())} {cell}"
-    mc = {**nets, p["rxout"]: p["rxdd"]}
-    expected = (
-        schematic_order,
-        f"xrx {' '.join(mc.values())} {cell}",
-        f"xrx {' '.join(nets[pin] for pin in sorted(nets))} {cell}",
-    )
-    for rel, instance in zip(SE_DECKS, expected):
-        assert xrx_lines((SIM / rel.format(lbl=lbl)).read_text()) == [instance]
+    nets = {**p["nets"], p["rxout"]: p["rxdd"]}
+    exp = SIM / gen.MC_BENCH
+    spec, _ = mm.load_spec_with_bytes(exp)
+    (rcv,) = (r for r in spec["receivers"] if r["id"] == lbl)
+    nominals: dict[tuple[str, ...], str] = {}
+    for control in (False, True):
+        body = mm.build_body(exp, rcv, control, nominals).decode()
+        assert xrx_lines(body) == [f"xrx {' '.join(nets.values())} {p['cell']}"]
+        assert subckt_headers(body) == [[".subckt", p["cell"], *nets]]
 
 
 def test_a_renamed_supply_node_in_the_pin_map_reaches_all_six_decks(tmp_path, monkeypatch):
@@ -1195,9 +1199,12 @@ def test_a_renamed_supply_node_in_the_pin_map_reaches_all_six_decks(tmp_path, mo
     on the instance line of every deck, and nothing else in a deck moves."""
     tmp_path = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
+    # every deck the generator renders for the two receivers: threshold, Monte Carlo and PEX
+    decks = [tmp_path / rel for rel, _ in gen.targets()
+             if rel.startswith("se-receiver-") and rel.endswith(".spice")]
+    assert len(set(decks)) == len(decks) == 6
     original = gen.params
     monkeypatch.setattr(gen, "params", lambda leaf: {**original(leaf), "nets": {**original(leaf)["nets"], "VDD": "vdda"}})
-    decks = [tmp_path / rel.format(lbl=lbl) for lbl in LINES for rel in SE_DECKS]
     before = [deck.read_bytes() for deck in decks]
 
     assert gen.main(["--check"]) == 1
