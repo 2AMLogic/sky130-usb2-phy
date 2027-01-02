@@ -395,13 +395,19 @@ def test_design_netlist_uses_only_sky130_devices_and_documented_pins():
     devs = [x for x in re.findall(r"^C \{(\S+)\.sym\}", sch, re.M) if not x.startswith("devices/")]
     assert devs and all(x.startswith("sky130_fd_pr/") for x in devs), devs
     # TRIM<i>=1 turns segment i's bypass switch on (active-low gate from the inverter) and
-    # PU_EN=1 turns the enable switch on
-    for i in range(4):
-        assert re.search(rf"^XMP_B{i} N{i + 1}\w* TRIM{i}B N", net, re.M) or f"TRIM{i}B" in net
+    # PU_EN=1 turns the enable switch on. Each bypass switch must short exactly its own
+    # segment of the chain: a swapped gate still selects a code inside the window, so only
+    # the instance and node tokens establish the mapping (#2129). A net rename means
+    # editing the chain here.
+    chain = ["N1", "N2", "N3", "N4", "DP"]
+    cards = [line.split() for line in net.splitlines() if line and line[0] not in "*+."]
+    for i, (a, b) in enumerate(zip(chain, chain[1:])):
+        assert [c[:3] for c in cards if c[0] == f"XR{i}"] == [[f"XR{i}", b, a]]
+        assert [c[:5] for c in cards if c[0] == f"XMP_B{i}"] == [[f"XMP_B{i}", a, f"TRIM{i}B", b, "VPU"]]
         assert f"XMP_T{i} TRIM{i}B TRIM{i} VPU VPU" in net and f"XMN_T{i} TRIM{i}B TRIM{i} VSS VSS" in net
     assert "XMP_ENSW N0 PU_ENB VPU VPU" in net and "XMP_EN PU_ENB PU_EN VPU VPU" in net
     # the all-zero code leaves every segment in the path: maximum resistance, fail-safe default
-    assert "XRBASE N1 N0" in net and "XR3 DP N4" in net
+    assert "XRBASE N1 N0" in net
 
 
 def test_record_discloses_selection_limits_and_resistor_corner_mapping():
