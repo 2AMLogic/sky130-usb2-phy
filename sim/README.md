@@ -839,6 +839,15 @@ Choices worth knowing:
 - `--from-work <dir>` grades and records a batch-set that already finished (for example when the
   harness stopped after the fleet did its work) without resubmitting; it byte-compares the requests and
   decks with what `mc.json` generates and the record says it was collected that way.
+- A report must hold the samples its request asked for. `klt yield` grades the rows it is given (399
+  draws are as sufficient to it as 400) and the record header states the requested counts, so the
+  runner counts each report's Monte Carlo rows against its request's `monte_carlo.n` before it grades
+  it (`mismatch.sample_count_problems`, the rule `mismatch_lint` applies to a committed report). A
+  missing draw or an extra one is a finding: exit 2 with `--no-write`, otherwise a `FAIL` record that
+  keeps the report as the evidence. In a `--from-work` collection such a report ranks as incomplete,
+  beside one with an errored sample, so a short retry never replaces a full report (issue #2102).
+  The runner is the only place this is checked for a stored record: the lint cannot count samples
+  whose bytes are in the artifact store.
 - `--corner <id>` (repeatable) runs and **records** only the corners it names, so a campaign too big
   for one session lands one corner per record (`--corner tt` on `driver-matching-mismatch` is 4
   requests instead of 16). This is sound because `mc.json`'s statistical convention already makes each

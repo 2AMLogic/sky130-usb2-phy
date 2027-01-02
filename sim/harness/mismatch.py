@@ -10,9 +10,9 @@ yield-samples`, grades the pair with `klt yield`, and mints an append-only recor
 the manifest under `manifests/artifacts/` and the record are committed. Records minted before the
 store existed keep their `campaigns/<record-id>/` directories and are linted as before.
 
-`grade`, the control-deck transformation (`apply_control_replacements`) and the file/hash
-conventions are shared with `mismatch_lint`, so the runner and the toolchain-free lint apply one
-rule.
+`grade`, the sample count of a report (`sample_count_problems`), the control-deck transformation
+(`apply_control_replacements`) and the file/hash conventions are shared with `mismatch_lint`, so
+the runner and the toolchain-free lint apply one rule.
 """
 
 from __future__ import annotations
@@ -270,17 +270,39 @@ def pdk_problems(stem: str, ex: dict, pdk: dict) -> list[str]:
     return out
 
 
-def _every_sample_simulated(report: dict) -> bool:
-    """Every sample of a klt report simulated (none errored, lost or interrupted)."""
-    corners = report.get("corners") or []
-    return bool(corners) and all(c.get("status") in ("pass", "fail") for c in corners)
+def sample_count_problems(stem: str, report: dict, requested: int) -> list[str]:
+    """Why a klt report does not hold the samples its request asked for (`monte_carlo.n`), or [].
+
+    A sample is a `corners` row carrying Monte Carlo data. `klt yield` grades the rows it is given
+    -- 399 draws are as statistically sufficient to it as 400 -- and a record states the requested
+    counts, so the count is compared here: by the runner before it ranks or grades a report, and
+    by the evidence lint on a committed one. A missing draw and an extra one are both findings.
+    """
+    drawn = sum(1 for row in report.get("corners") or [] if isinstance(row, dict) and row.get("monte_carlo"))
+    if drawn == requested:
+        return []
+    return [f"{stem}: report has {drawn} Monte Carlo samples, request asked for {requested}"]
 
 
-def _complete(raw: bytes) -> bool:
-    """`_every_sample_simulated` of the report bytes `raw`; ones that cannot be parsed are not
-    complete."""
+def sample_problems(stem: str, report: dict, requested: int) -> list[str]:
+    """Why a klt report is not `requested` simulated samples, or [].
+
+    The sample count (`sample_count_problems`), then the status of every row: `pass` and `fail`
+    both mean the sample simulated, anything else that it errored, was lost or was interrupted.
+    """
+    problems = sample_count_problems(stem, report, requested)
+    rows = report.get("corners") or []
+    if not all(isinstance(row, dict) and row.get("status") in ("pass", "fail") for row in rows):
+        problems.append(f"{stem}: not every sample simulated (a lost, interrupted or errored "
+                        "sample); the report is kept as the evidence of that")
+    return problems
+
+
+def _complete(raw: bytes, requested: int) -> bool:
+    """Whether the report bytes `raw` are `requested` simulated samples (`sample_problems` finds
+    nothing); ones that cannot be parsed are not complete."""
     try:
-        return _every_sample_simulated(json.loads(read_text_bytes(raw)))
+        return not sample_problems("", json.loads(read_text_bytes(raw)), requested)
     except ValueError:
         return False
 
@@ -341,7 +363,7 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
                 request_name = f"{stem}{REQUEST_SUFFIX}"
                 (work / request_name).write_bytes(encoded)
                 campaigns.append({"receiver": rcv["id"], "corner": corner["id"], "kind": kind, "stem": stem,
-                                  "request": request_name,
+                                  "request": request_name, "samples": request["monte_carlo"]["n"],
                                   "inputs": {request_name: encoded, deck_name: bodies[kind]}})
     scope = (f"all {len(spec['corners'])} declared corner(s)" if len(covered) == len(spec["corners"])
              else f"{len(covered)} of {len(spec['corners'])} declared corner(s) "
@@ -355,7 +377,8 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
         # a Spot reclaim lost one request and only that request was submitted again): reuse their
         # output, but only if each request and deck is exactly what this spec generates -- nothing
         # is resubmitted and nothing is edited. A campaign takes its report from the LAST directory
-        # that has a complete one (every sample simulated), else from the last that has any.
+        # that has a complete one (every sample its request asks for, each simulated:
+        # `sample_problems`), else from the last that has any.
         # Only the selected output directories are copied, once every candidate has been compared.
         # Each report is read once: the bytes that ranked the attempt are the ones staged.
         # Attempts are matched to a campaign by request filename, as the envelope lookup below
@@ -384,7 +407,7 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
                         raw = rep.read_bytes()
                     except OSError as exc:
                         raw = exc  # incomplete for ranking; raised below if this attempt is selected
-                complete = isinstance(raw, bytes) and _complete(raw)
+                complete = isinstance(raw, bytes) and _complete(raw, campaign["samples"])
                 if name in chosen:
                     kept, kept_rep, _ = chosen[name]
                     # complete beats incomplete beats no report; the later of two equals wins
@@ -443,9 +466,8 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
             if record:
                 c["report_bytes"] = raw  # published as graded, never re-read from the work file
             doc = json.loads(read_text_bytes(raw))
-            if not _every_sample_simulated(doc):
-                problems.append(f"{c['stem']}: not every sample simulated (a lost, interrupted or errored "
-                                "sample); the report is kept as the evidence of that")
+            # a miscounted or partly simulated report is a finding; the report stays as its evidence
+            problems += sample_problems(c["stem"], doc, c["samples"])
             c["exec_pdk"] = exec_pdk(doc)
             problems += pdk_problems(c["stem"], c["exec_pdk"], {"open_pdks_commit": env_info["open_pdks_commit"],
                                                                  "lib_sha256": env_info["lib_sha256"]})
