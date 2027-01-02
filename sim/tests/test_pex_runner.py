@@ -13,7 +13,11 @@ per-corner raw measurements -- into `pex_equivalence.extracted_corners`; issue
 over every visited check -- into `pex_runner.grade_corners`, which calls
 each bench's per-corner evaluator; issue #2097 moved the read of the rules those
 evaluators grade against out of that assembly to before the submission, so an
-edit made while the job runs cannot change a run's limits. What must not regress:
+edit made while the job runs cannot change a run's limits; issue #2116 moved the
+read of the committed record the schematic leg is compared with there too, so an
+unreadable record refuses that bench before it submits -- a combined driver run
+goes on to its other bench -- and a mid-run edit cannot change the comparison.
+What must not regress:
 each entry point still selects its OWN layout, testbench and reference record,
 stages and freezes its snapshot beneath its OWN bench directory, composes the
 snapshot as deck + inlined includes, keeps the latest committed per-bench
@@ -229,9 +233,12 @@ def reference_copy(tmp_path, monkeypatch, cfg):
     """`cfg` selecting a private copy of its schematic record, with the live rules
     `Bench.load_reference_tb` reads beside it, at their repo-relative paths under a
     scratch root the runner takes for the repository: a test can edit or damage the
-    rules a run is graded against. Returns (config, rules path)."""
+    record a run is compared with, or the rules a run is graded against. Returns
+    (config, rules path). Called again for another committed config, the copy
+    lands under the same root."""
     root = tmp_path / "reference"
-    report = root / cfg.reference_report.relative_to(pex_runner.REPO)
+    # the committed tree, not the patched REPO: a second call finds the first root there
+    report = root / cfg.reference_report.relative_to(SIM.parent)
     rules = report.parents[2] / "testbench" / "tb.json"
     for source, dest in ((cfg.reference_report, report),
                          (cfg.reference_report.parents[2] / "testbench" / "tb.json", rules)):
@@ -243,7 +250,9 @@ def reference_copy(tmp_path, monkeypatch, cfg):
 
 def invoke(cfg, argv, repo):
     if cfg.variant:
-        return DRIVER.main(DRIVER.BENCHES, ["--bench", cfg.variant, *argv], repo=repo)
+        # a driver bench stands in for its variant among the driver's benches
+        benches = tuple(cfg if b.variant == cfg.variant else b for b in DRIVER.BENCHES)
+        return DRIVER.main(benches, ["--bench", cfg.variant, *argv], repo=repo)
     return ENTRY[cfg.bench].main(cfg, argv, repo=repo)
 
 
@@ -342,9 +351,12 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     bench directory."""
     cfg, facts = cfg_of(bench), FACTS[bench]
     loads = track_calls(monkeypatch, pex_runner.Bench, "load_reference_tb")
-    calls, scratch, stage, rc = run_main(cfg, monkeypatch, tmp_path,
-                                         envelope_from_reference(cfg))
+    env = envelope_from_reference(cfg)
+    reads = track_opens(monkeypatch, [cfg.reference_report], reads_only=True)
+    calls, scratch, stage, rc = run_main(cfg, monkeypatch, tmp_path, env)
     assert rc == 0, capsys.readouterr().err
+    # the committed record is read once per run
+    assert reads == [cfg.reference_report]
     # the grading rules are read once per graded run; the driver never reads them
     assert loads == ([(cfg,)] if bench in CHECKS else [])
     # own layout and own request, never a sibling leaf's
@@ -1269,6 +1281,83 @@ def test_unreadable_grading_rules_refuse_a_graded_run_before_submission(
     assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
 
 
+@pytest.mark.parametrize("damage", ["missing", "invalid-json", "array"])
+@pytest.mark.parametrize("bench", list(FACTS))
+def test_unreadable_reference_report_refuses_the_run_before_submission(
+        tmp_path, monkeypatch, capsys, bench, damage):
+    """Issue #2116: the committed record the schematic leg is compared with is read
+    with the run's inputs, as the grading rules are, and the gate takes that
+    document. A record that is missing, invalid JSON or not an object exits 2 with
+    the file named and nothing submitted, under every entry point -- the driver
+    benches included, which read no rules. The dry run reads no record and is
+    still accepted."""
+    cfg, _ = reference_copy(tmp_path, monkeypatch, cfg_of(bench))
+    if damage == "missing":
+        cfg.reference_report.unlink()
+    else:
+        cfg.reference_report.write_text({"invalid-json": "{", "array": "[]"}[damage])
+    calls = fake_klt(monkeypatch, None)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, cfg)
+    argv = ["--stage-dir", str(tmp_path / "work")]
+    assert invoke(cfg, ["--dry-run", *argv], repo=scratch) == 0
+    assert invoke(cfg, argv, repo=scratch) == 2
+    assert ["--dry-run" in cmd for cmd in calls] == [True]
+    assert str(cfg.reference_report) in capsys.readouterr().err
+    assert not (tmp_path / "work" / (RID + cfg.suffix) / "command.txt").exists()
+    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
+
+
+@pytest.mark.parametrize(("edit", "expected"), [(None, 3), ("during", 3), ("before", 0)],
+                         ids=["unchanged", "raised-during-the-job", "raised-before-launch"])
+def test_driver_schematic_comparison_holds_the_record_read_at_launch(
+        tmp_path, monkeypatch, capsys, edit, expected):
+    """Issue #2116: the record is read once, before the submission. Against a
+    private copy of the static record, the envelope carries the first tt schematic
+    value (tt_dp_d00_e00_v, 1.65 V in the record) raised by 0.1%, far over the
+    1e-6 gate. With the record unchanged, or raised to the same value while the
+    job runs, the run is compared against the record as it stood at launch and
+    exits 3 -- where the gate that read the record after KLT returned scored the
+    mid-run edit equivalent. Raised before launch, it is the record the run was
+    launched with: exit 0."""
+    base = cfg_of("diff-driver-pex-static")
+    cfg, _ = reference_copy(tmp_path, monkeypatch, base)
+    env = envelope_from_reference(base)
+    name = mismatch_first_tt_row(env)
+    row = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (TT, name))
+    assert (name, row["schematic_value"]) == ("tt_dp_d00_e00_v", pytest.approx(1.65 * 1.001))
+    record = json.loads(cfg.reference_report.read_text())
+    sample = next(m for c in record["corners"] if c["corner_id"] == TT
+                  for m in c["measurements"] if m["name"] == name)
+    assert sample["value"] == 1.65
+    sample["value"] = row["schematic_value"]
+    if edit == "before":
+        cfg.reference_report.write_text(json.dumps(record))
+
+    def job_running(_request):
+        assert reads == [cfg.reference_report], "the record is read before the submission"
+        if edit == "during":
+            cfg.reference_report.write_text(json.dumps(record))
+
+    reads = track_opens(monkeypatch, [cfg.reference_report], reads_only=True)
+    fake_klt(monkeypatch, env, on_submit=job_running)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, cfg)
+    assert invoke(cfg, ["--stage-dir", str(tmp_path / "work")], repo=scratch) == expected
+    assert reads == [cfg.reference_report]
+    # whichever edit was made is on disk after the run; only its timing escapes it
+    assert (json.loads(cfg.reference_report.read_text()) == record) == (edit is not None)
+    stage = tmp_path / "work" / (RID + cfg.suffix)
+    equiv = json.loads((stage / "equivalence.json").read_text())
+    assert equiv["equivalent"] == (expected == 0)
+    bad = [(r["corner_id"], r["measurement"]) for r in equiv["rows"] if r["verdict"] != "ok"]
+    assert len(equiv["rows"]) == 171 and bad == ([(TT, name)] if expected else [])
+    assert (cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}{cfg.suffix}.spice").is_file()
+    verdict = "OK" if expected == 0 else "1 MISMATCH(ES)"
+    assert f"equivalence vs {cfg.reference_report.relative_to(pex_runner.REPO)}: " \
+           f"{verdict} (171 rows)" in capsys.readouterr().out
+
+
 def test_model_mismatch_retains_nominal_measurements_for_diagnostic_grading(
         tmp_path, monkeypatch, capsys):
     cfg = cfg_of("diff-receiver-pex")
@@ -1401,6 +1490,44 @@ def test_both_driver_benches_refused_before_simulation_exit_2_with_nothing_compa
     assert "MISMATCH" not in report.out and "committed=" not in report.err
     shutil.copy(SIM / "corners.json", scratch / "sim" / "corners.json")
     assert evidence_lint.lint_all(scratch / "sim") == []
+
+
+def test_missing_static_report_cannot_stop_the_signal_quality_bench(tmp_path, monkeypatch, capsys):
+    """The run issue #2116 reproduced through the real bench loop, where
+    `test_both_driver_benches_run_and_return_the_first_error` stubs `run_bench`:
+    KLT is mocked and the committed static record
+    is absent. The static bench reached its submission and then raised
+    FileNotFoundError reading that record inside the equivalence call -- an
+    exception, which the loop's first-error policy has no return code for -- so
+    the run ended there and the signal-quality bench never started. The record is
+    read before the submission now: the static bench exits 2 with nothing
+    submitted, the loop goes on to the signal-quality bench, all 204 comparisons
+    pass, and the combined command returns 2."""
+    static, _ = reference_copy(tmp_path, monkeypatch, DRIVER.BENCHES[0])
+    sq, _ = reference_copy(tmp_path, monkeypatch, DRIVER.BENCHES[1])
+    static.reference_report.unlink()
+    calls = fake_klt(monkeypatch, envelope_from_reference(sq))
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, DRIVER.BENCHES[0])
+    work = tmp_path / "work"
+    assert DRIVER.main((static, sq), ["--stage-dir", str(work)], repo=scratch) == 2
+    # only the signal-quality request reached KLT
+    assert [cmd[3] for cmd in calls] == [str(sq.tb(scratch))]
+    report = capsys.readouterr()
+    assert str(static.reference_report) in report.err
+    record = sq.reference_report.relative_to(pex_runner.REPO)
+    assert f"equivalence vs {record}: OK (204 rows)" in report.out
+    # the static bench submitted nothing and froze nothing
+    refused = work / (RID + static.suffix)
+    assert not (refused / "command.txt").exists() and not (refused / "pex-envelope.json").exists()
+    assert not (refused / "equivalence.json").exists()
+    snapshots = sq.bench_dir(scratch) / "netlist-snapshots"
+    assert [s.name for s in snapshots.iterdir()] == [f"{RID}{sq.suffix}.spice"]
+    # the signal-quality bench ran to completion
+    stage = work / (RID + sq.suffix)
+    equiv = json.loads((stage / "equivalence.json").read_text())
+    assert equiv["equivalent"] and len(equiv["rows"]) == 204
+    assert all(r["verdict"] == "ok" for r in equiv["rows"])
 
 
 @pytest.mark.parametrize("cfg", DRIVER.BENCHES, ids=lambda cfg: cfg.variant)
